@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - fix/neon-migration-cors-isolation
+      - fix/neon-restore-lease-and-snapshot-guards
     paths:
       - "neon-migration/**"
       - ".github/workflows/render-deployment-validation.yml"
