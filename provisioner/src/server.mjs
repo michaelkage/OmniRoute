@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { decryptSecret, encryptSecret, randomToken, safeEqual, sha256 } from "./security.mjs";
-import { createNeonProject, createRenderService, getNeonConnectionUri, listProviderResources, validateProviderToken } from "./providers.mjs";
+import { createNeonProject, createRenderService, getNeonConnectionUri, getRenderDeploy, getRenderService, listProviderResources, validateProviderToken } from "./providers.mjs";
 
 const PORT = Number(process.env.PORT || 10000);
 const ORIGIN = process.env.ALLOWED_ORIGIN;
