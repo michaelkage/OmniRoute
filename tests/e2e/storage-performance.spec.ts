@@ -21,6 +21,9 @@ test(
       timeoutMs: 60_000,
       waitUntil: "domcontentloaded",
     });
+    await expect(
+      page.getByRole("status").filter({ hasText: "Loading storage tools" })
+    ).toHaveCount(0);
 
     const storageHealth = await page.evaluate(async () => {
       const response = await fetch("/api/storage/health", {
