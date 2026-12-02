@@ -248,12 +248,11 @@ async function acquireExistingMigrationLease(id, status) {
       new Date(status.claimLeaseUntil).getTime() > Date.now() &&
       typeof markerToken === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(markerToken)) {
     try {
-      await apiRequest(`/v1/migrations/${id}/renew`, {
+      const renewed = await apiRequest(`/v1/migrations/${id}/renew`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ claimToken: markerToken }),
       });
-      const renewed = await apiRequest(`/v1/migrations/${id}/renew`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ claimToken: markerToken }) });
       return { ...status, id, claimToken: markerToken, downloadUrl: renewed.downloadUrl };
     } catch {
       // A persisted marker can resume only its own lease; otherwise reclaim below.
