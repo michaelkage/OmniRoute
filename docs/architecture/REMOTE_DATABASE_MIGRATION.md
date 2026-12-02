@@ -52,7 +52,7 @@ The object is stored unchanged. SQLite and JSON are never confused, and JSON is 
 5. The portal calls POST /v1/migrations/:id/finalize. The API verifies object length and signed metadata, then marks the migration ready.
 6. The portal displays the migration ID. The operator explicitly configures that ID on the intended Render service.
 
-An hourly Neon Function trigger removes abandoned objects and metadata after 24 hours and completed objects after 30 days. A completed migration remains claimable during that 30-day recovery window so Render can recover after an ephemeral filesystem reset; after retention expires, Neon snapshots are the fallback. The trigger deletes objects explicitly because Neon Object Storage lifecycle rules are not enforced.
+An hourly Neon Function trigger removes abandoned objects and metadata after 24 hours and completed objects only after explicit operator purge. A completed migration remains claimable for as long as the source object is retained so Render can recover after an ephemeral filesystem reset; after an operator explicitly purges the source object, Neon snapshots are the fallback. The trigger deletes objects explicitly because Neon Object Storage lifecycle rules are not enforced.
 
 The current portal and API are scoped to the exact configured Pages origin. Object Storage CORS must be verified/configured for that origin and the signed headers on a disposable branch before the portal is published.
 
@@ -60,7 +60,7 @@ The current portal and API are scoped to the exact configured Pages origin. Obje
 
 Remote restore is opt-in. It runs only when OMNIROUTE_REMOTE_MIGRATION_ID is configured. If DATA_DIR/storage.sqlite or DATA_DIR/db.json already exists without a matching durable migration marker, the wrapper skips restore and never overwrites it. A matching marker lets the wrapper verify and resume the same interrupted migration without treating an unrelated local database as replaceable.
 
-Otherwise, the wrapper asks the API to claim the selected migration. The API atomically transitions a ready/failed migration, a completed migration still inside its 30-day retention window, or an expired restore lease to restoring with a 15-minute lease and returns a one-hour presigned GET URL. Render streams the object to a mode-0600 temporary file, enforces the byte limit, verifies SHA-256, validates the file format, fsyncs it, and atomically installs it in DATA_DIR.
+Otherwise, the wrapper asks the API to claim the selected migration. The API atomically transitions a ready/failed migration, a completed migration still while its source object is retained, or an expired restore lease to restoring with a 15-minute lease and returns a one-hour presigned GET URL. Render streams the object to a mode-0600 temporary file, enforces the byte limit, verifies SHA-256, validates the file format, fsyncs it, and atomically installs it in DATA_DIR.
 
 The wrapper then starts the existing standalone OmniRoute runtime and waits for /api/health/ping to prove the database responds before marking the migration completed. A failed download or unhealthy startup records a safe failure code. Failed migrations can be claimed again; expired restore leases can be reclaimed. Neon snapshots remain the fallback for boots without an existing local SQLite or JSON database. A staged JSON file or an explicitly selected remote migration takes precedence over snapshot restore; normal snapshot creation continues after the imported database is ready.
 
