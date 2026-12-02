@@ -9,6 +9,9 @@ on:
       - "src/app/api/db-backups/import/**"
       - "src/lib/neonPersistence.ts"
       - "scripts/neon/**"
+      - "neon-migration/**"
+      - "portal/**"
+      - "tests/unit/remote-migration-*.test.mjs"
       - "tests/unit/db-import-*.test.ts"
       - "tests/unit/neon-persistence.test.mjs"
       - "render.yaml"
@@ -41,8 +44,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Check Neon helper syntax
-        run: node --check scripts/neon/persistence.mjs
+      - name: Check Neon helper and migration API syntax
+        run: |
+          node --check scripts/neon/persistence.mjs
+          node --check scripts/neon/remote-start.mjs
+          node --check neon-migration/src/index.mjs
+          node --check portal/app.js
+          node --check portal/sha256.js
+
+      - name: Test remote migration contracts and browser hashing
+        run: node --test tests/unit/remote-migration-*.test.mjs
 
       - name: Test streamed database import and Neon persistence
         run: >-
