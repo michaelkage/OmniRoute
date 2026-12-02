@@ -1,0 +1,55 @@
+name: Disposable Render browser and Storage smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/render-free-tier-runtime-memory]
+    paths:
+      - "playwright.config.ts"
+      - "tests/e2e/storage-performance.spec.ts"
+      - ".github/workflows/render-runtime-browser-e2e.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-runtime-browser-e2e
+  cancel-in-progress: true
+
+jobs:
+  browser-storage:
+    name: Real browser login and Storage smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: "true"
+      E2E_BASE_URL: https://omniroute-memory-e2e-20261202.onrender.com
+      OMNIROUTE_E2E_PASSWORD: omniroute-e2e-password
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Wait for disposable Render service
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+              --max-time 5 "${E2E_BASE_URL}/api/monitoring/health" || true)"
+            if [ "${status}" = "200" ]; then
+              echo "Disposable Render service is healthy."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Disposable Render service did not become healthy."
+          exit 1
+      - name: Run real browser login and Storage tests
+        run: npx playwright test tests/e2e/storage-performance.spec.ts --workers=1
