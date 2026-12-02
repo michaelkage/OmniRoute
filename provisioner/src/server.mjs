@@ -1,0 +1,294 @@
+import http from "node:http";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Pool } from "pg";
+import { decryptSecret, encryptSecret, randomToken, safeEqual, sha256 } from "./security.mjs";
+import { createNeonProject, createRenderService, getNeonConnectionUri, listProviderResources, validateProviderToken } from "./providers.mjs";
+
+const PORT = Number(process.env.PORT || 10000);
+const ORIGIN = process.env.ALLOWED_ORIGIN;
+const BASE_URL = process.env.PUBLIC_BASE_URL;
+const COOKIE_SECURE = process.env.NODE_ENV === "production";
+const COOKIE_SAMESITE = process.env.COOKIE_SAMESITE || "None";
+const SESSION_TTL_HOURS = 24 * 7;
+const MAX_BODY_BYTES = 64 * 1024;
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 10_000 });
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+
+function assertConfig() {
+  for (const key of ["DATABASE_URL", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "PUBLIC_BASE_URL", "ALLOWED_ORIGIN", "CREDENTIAL_ENCRYPTION_KEY"]) {
+    if (!process.env[key]) throw new Error(`Missing required configuration: ${key}`);
+  }
+  if (!/^[a-f0-9]{64}$/i.test(process.env.CREDENTIAL_ENCRYPTION_KEY)) throw new Error("CREDENTIAL_ENCRYPTION_KEY must be 32-byte hex.");
+  const origin = new URL(ORIGIN);
+  if (origin.origin !== ORIGIN || origin.protocol !== "https:") throw new Error("ALLOWED_ORIGIN must be an exact HTTPS origin.");
+  const base = new URL(BASE_URL);
+  if (base.protocol !== "https:") throw new Error("PUBLIC_BASE_URL must use HTTPS.");
+}
+
+function parseCookies(header = "") {
+  return Object.fromEntries(header.split(";").map((part) => part.trim()).filter(Boolean).map((part) => {
+    const index = part.indexOf("=");
+    return index < 0 ? [part, ""] : [part.slice(0, index), decodeURIComponent(part.slice(index + 1))];
+  }));
+}
+function cookie(name, value, { httpOnly = true, maxAge = SESSION_TTL_HOURS * 3600 } = {}) {
+  return `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; Secure; SameSite=${COOKIE_SAMESITE}${httpOnly ? "; HttpOnly" : ""}`;
+}
+function json(res, status, data, headers = {}) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers });
+  res.end(JSON.stringify(data));
+}
+function redirect(res, location, headers = {}) {
+  res.writeHead(302, { Location: location, "Cache-Control": "no-store", ...headers });
+  res.end();
+}
+async function readJson(req) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw Object.assign(new Error("Request body too large."), { status: 413 });
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+  catch { throw Object.assign(new Error("Invalid JSON body."), { status: 400 }); }
+}
+function checkOrigin(req) {
+  if (req.headers.origin !== ORIGIN) throw Object.assign(new Error("Origin not allowed."), { status: 403 });
+}
+function csrf(req, session, cookies) {
+  const token = req.headers["x-csrf-token"];
+  if (!token || !cookies["__Host-omni_csrf"] || !safeEqual(token, cookies["__Host-omni_csrf"]) || !safeEqual(sha256(token), session.csrf_hash)) {
+    throw Object.assign(new Error("CSRF validation failed."), { status: 403 });
+  }
+}
+async function currentSession(req) {
+  const cookies = parseCookies(req.headers.cookie);
+  const raw = cookies["__Host-omni_session"];
+  if (!raw) return null;
+  const result = await pool.query(
+    `SELECT s.token_hash, s.csrf_hash, s.user_id, u.github_login, u.github_email, u.avatar_url
+     FROM cp_sessions s JOIN cp_users u ON u.id=s.user_id
+     WHERE s.token_hash=$1 AND s.expires_at>now()`,
+    [sha256(raw)],
+  );
+  return result.rows[0] || null;
+}
+async function audit(userId, action, resourceType, resourceId, metadata = {}) {
+  await pool.query(
+    "INSERT INTO cp_audit_events(user_id,action,resource_type,resource_id,metadata) VALUES($1,$2,$3,$4,$5)",
+    [userId, action, resourceType, resourceId, metadata],
+  );
+}
+async function connectionFor(userId, provider) {
+  const result = await pool.query("SELECT * FROM cp_provider_connections WHERE user_id=$1 AND provider=$2", [userId, provider]);
+  const row = result.rows[0];
+  if (!row) throw Object.assign(new Error(`Connect your ${provider} account first.`), { status: 409 });
+  return { ...row, token: decryptSecret(row.encrypted_secret) };
+}
+async function startGithub(res) {
+  const state = randomToken(32);
+  await pool.query("INSERT INTO cp_oauth_states(state_hash,expires_at) VALUES($1,now()+interval '10 minutes')", [sha256(state)]);
+  const url = new URL("https://github.com/login/oauth/authorize");
+  url.searchParams.set("client_id", process.env.GITHUB_CLIENT_ID);
+  url.searchParams.set("redirect_uri", new URL("/auth/github/callback", BASE_URL).toString());
+  url.searchParams.set("scope", "read:user user:email");
+  url.searchParams.set("state", state);
+  redirect(res, url.toString(), { "Set-Cookie": cookie("__Host-omni_oauth_state", state, { maxAge: 600 }) });
+}
+async function finishGithub(req, res, url) {
+  const state = url.searchParams.get("state") || "";
+  const code = url.searchParams.get("code") || "";
+  const cookies = parseCookies(req.headers.cookie);
+  if (!state || !code || !safeEqual(state, cookies["__Host-omni_oauth_state"] || "")) throw Object.assign(new Error("Invalid OAuth state."), { status: 400 });
+  const consumed = await pool.query("DELETE FROM cp_oauth_states WHERE state_hash=$1 AND expires_at>now() RETURNING state_hash", [sha256(state)]);
+  if (!consumed.rowCount) throw Object.assign(new Error("OAuth state expired or was already used."), { status: 400 });
+  const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ client_id: process.env.GITHUB_CLIENT_ID, client_secret: process.env.GITHUB_CLIENT_SECRET, code, redirect_uri: new URL("/auth/github/callback", BASE_URL).toString() }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const tokenData = await tokenResponse.json();
+  if (!tokenResponse.ok || !tokenData.access_token) throw new Error("GitHub OAuth token exchange failed.");
+  const profileResponse = await fetch("https://api.github.com/user", {
+    headers: { Authorization: `Bearer ${tokenData.access_token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  const profile = await profileResponse.json();
+  if (!profileResponse.ok || !Number.isSafeInteger(profile.id) || !profile.login) throw new Error("GitHub profile lookup failed.");
+  const user = await pool.query(
+    `INSERT INTO cp_users(github_id,github_login,avatar_url)
+     VALUES($1,$2,$3)
+     ON CONFLICT(github_id) DO UPDATE SET github_login=EXCLUDED.github_login,avatar_url=EXCLUDED.avatar_url,updated_at=now()
+     RETURNING id`,
+    [profile.id, profile.login, profile.avatar_url || null],
+  );
+  const sessionToken = randomToken(32);
+  const csrfToken = randomToken(32);
+  await pool.query(
+    "INSERT INTO cp_sessions(token_hash,user_id,csrf_hash,expires_at) VALUES($1,$2,$3,now()+($4 * interval '1 hour'))",
+    [sha256(sessionToken), user.rows[0].id, sha256(csrfToken), SESSION_TTL_HOURS],
+  );
+  await audit(user.rows[0].id, "auth.github.login", "user", user.rows[0].id);
+  redirect(res, new URL("/", ORIGIN).toString(), {
+    "Set-Cookie": [
+      cookie("__Host-omni_session", sessionToken),
+      cookie("__Host-omni_csrf", csrfToken, { httpOnly: false }),
+      cookie("__Host-omni_oauth_state", "", { maxAge: 0 }),
+    ],
+  });
+}
+
+async function route(req, res) {
+  const url = new URL(req.url, BASE_URL);
+  const cookies = parseCookies(req.headers.cookie);
+  if (url.pathname === "/healthz" && req.method === "GET") return json(res, 200, { ok: true });
+  if (url.pathname === "/auth/github" && req.method === "GET") return startGithub(res);
+  if (url.pathname === "/auth/github/callback" && req.method === "GET") return finishGithub(req, res, url);
+
+  const session = await currentSession(req);
+  if (!session) return json(res, 401, { error: "Sign in with GitHub to continue." });
+  if (url.pathname === "/api/me" && req.method === "GET") {
+    return json(res, 200, { user: { id: session.user_id, githubLogin: session.github_login, email: session.github_email, avatarUrl: session.avatar_url } });
+  }
+  if (url.pathname.startsWith("/api/")) {
+    checkOrigin(req);
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) csrf(req, session, cookies);
+  }
+  if (url.pathname === "/api/connections" && req.method === "GET") {
+    const result = await pool.query("SELECT id,provider,account_label,created_at,updated_at FROM cp_provider_connections WHERE user_id=$1 ORDER BY provider", [session.user_id]);
+    return json(res, 200, { connections: result.rows });
+  }
+  if (url.pathname === "/api/connections" && req.method === "POST") {
+    const body = await readJson(req);
+    const provider = body.provider;
+    if (!["render", "neon"].includes(provider)) return json(res, 400, { error: "Provider must be render or neon." });
+    const validated = await validateProviderToken(provider, body.apiToken);
+    const envelope = encryptSecret(body.apiToken);
+    const saved = await pool.query(
+      `INSERT INTO cp_provider_connections(user_id,provider,account_label,encrypted_secret)
+       VALUES($1,$2,$3,$4)
+       ON CONFLICT(user_id,provider) DO UPDATE SET account_label=EXCLUDED.account_label,encrypted_secret=EXCLUDED.encrypted_secret,updated_at=now()
+       RETURNING id,provider,account_label,created_at,updated_at`,
+      [session.user_id, provider, validated.accountLabel, envelope],
+    );
+    await audit(session.user_id, "provider.connect", "provider_connection", saved.rows[0].id, { provider, resources: validated.resources });
+    return json(res, 201, { connection: saved.rows[0], resources: validated.resources });
+  }
+  const resourceMatch = url.pathname.match(/^\/api\/connections\/(render|neon)\/resources$/);
+  if (resourceMatch && req.method === "GET") {
+    const connection = await connectionFor(session.user_id, resourceMatch[1]);
+    return json(res, 200, { resources: await listProviderResources(connection.provider, connection.token) });
+  }
+  if (url.pathname === "/api/deployments" && req.method === "POST") {
+    const body = await readJson(req);
+    const key = req.headers["idempotency-key"];
+    if (typeof key !== "string" || !/^[a-zA-Z0-9._:-]{16,128}$/.test(key)) return json(res, 400, { error: "Supply a unique Idempotency-Key header (16-128 safe characters)." });
+    const prior = await pool.query("SELECT * FROM cp_deployments WHERE user_id=$1 AND idempotency_key=$2", [session.user_id, key]);
+    if (prior.rowCount) return json(res, 200, { deployment: prior.rows[0], replayed: true });
+    if (body.templateId !== "render-neon") return json(res, 400, { error: "This control-plane release supports the Render + Neon preset only." });
+    const render = await connectionFor(session.user_id, "render");
+    const neon = await connectionFor(session.user_id, "neon");
+    if (!body.renderOwnerId || (!body.neonProjectId && !(body.createNeonProject && body.neonProjectName && body.neonRegionId))) {
+      return json(res, 400, { error: "Select a Render workspace and an existing Neon project, or request a new Neon project with name and region." });
+    }
+    const created = await pool.query(
+      "INSERT INTO cp_deployments(user_id,idempotency_key,template_id,state,input) VALUES($1,$2,'render-neon','provisioning',$3) RETURNING *",
+      [session.user_id, key, { ...body, renderToken: undefined, neonToken: undefined }],
+    );
+    const deploymentId = created.rows[0].id;
+    await pool.query("INSERT INTO cp_deployment_steps(deployment_id,step_key,state,attempts,started_at) VALUES($1,'neon-project','running',1,now())", [deploymentId]);
+    try {
+      let projectId = body.neonProjectId;
+      let branchId = body.neonBranchId;
+      if (body.createNeonProject) {
+        const project = await createNeonProject(neon.token, { name: body.neonProjectName, regionId: body.neonRegionId });
+        projectId = project.id;
+        branchId = project.default_branch_id;
+        await pool.query("UPDATE cp_deployment_steps SET state='completed',result=$2,completed_at=now() WHERE deployment_id=$1 AND step_key='neon-project'", [deploymentId, { projectId, branchId }]);
+      } else {
+        await pool.query("UPDATE cp_deployment_steps SET state='completed',result=$2,completed_at=now() WHERE deployment_id=$1 AND step_key='neon-project'", [deploymentId, { projectId, branchId, reused: true }]);
+      }
+      await pool.query("INSERT INTO cp_deployment_steps(deployment_id,step_key,state,attempts,started_at) VALUES($1,'database-connection','running',1,now())", [deploymentId]);
+      const databaseUrl = await getNeonConnectionUri(neon.token, projectId, branchId);
+      await pool.query("UPDATE cp_deployment_steps SET state='completed',result=$2,completed_at=now() WHERE deployment_id=$1 AND step_key='database-connection'", [deploymentId, { projectId, branchId, configured: true }]);
+      await pool.query("INSERT INTO cp_deployment_steps(deployment_id,step_key,state,attempts,started_at) VALUES($1,'render-service','running',1,now())", [deploymentId]);
+      const serviceName = String(body.serviceName || `omniroute-${session.github_login.toLowerCase().replace(/[^a-z0-9-]/g,"-")}`).slice(0, 50);
+      const env = {
+        NODE_ENV: "production",
+        HOSTNAME: "0.0.0.0",
+        DATABASE_URL: databaseUrl,
+        OMNIROUTE_NEON_PERSISTENCE: "1",
+        JWT_SECRET: randomToken(48),
+        API_KEY_SECRET: randomToken(48),
+      };
+      const service = await createRenderService(render.token, {
+        name: serviceName,
+        ownerId: body.renderOwnerId,
+        repo: body.repo || "https://github.com/michaelkage/OmniRoute",
+        branch: body.branch || "feature/render-free-deployment",
+        region: body.renderRegion || "oregon",
+        plan: body.renderPlan || "free",
+        env,
+      });
+      const result = {
+        projectId,
+        branchId,
+        renderServiceId: service?.service?.id || service?.id,
+        renderDeployId: service?.deployId || null,
+        applicationUrl: service?.service?.serviceDetails?.url || null,
+      };
+      await pool.query(
+        "UPDATE cp_deployment_steps SET state='completed',result=$2,completed_at=now() WHERE deployment_id=$1 AND step_key='render-service'",
+        [deploymentId, result],
+      );
+      await pool.query("UPDATE cp_deployments SET state='deploying',resources=$2,updated_at=now() WHERE id=$1", [deploymentId, result]);
+      await audit(session.user_id, "deployment.provision", "deployment", deploymentId, { templateId: "render-neon", projectId, renderServiceId: result.renderServiceId });
+      return json(res, 202, { deployment: { id: deploymentId, state: "deploying", ...result } });
+    } catch (error) {
+      await pool.query("UPDATE cp_deployment_steps SET state='failed',error_code=$2,completed_at=now() WHERE deployment_id=$1 AND state='running'", [deploymentId, String(error.providerCode || error.message || "provider_error").slice(0, 120)]);
+      await pool.query("UPDATE cp_deployments SET state='failed',error_code=$2,updated_at=now() WHERE id=$1", [deploymentId, String(error.providerCode || "provisioning_failed").slice(0, 120)]);
+      await audit(session.user_id, "deployment.failed", "deployment", deploymentId);
+      throw error;
+    }
+  }
+  const deploymentMatch = url.pathname.match(/^\/api\/deployments\/([0-9a-f-]{36})$/i);
+  if (deploymentMatch && req.method === "GET") {
+    const result = await pool.query("SELECT id,template_id,state,resources,error_code,created_at,updated_at FROM cp_deployments WHERE id=$1 AND user_id=$2", [deploymentMatch[1], session.user_id]);
+    if (!result.rowCount) return json(res, 404, { error: "Deployment not found." });
+    return json(res, 200, { deployment: result.rows[0] });
+  }
+  return json(res, 404, { error: "Not found." });
+}
+
+async function main() {
+  assertConfig();
+  await pool.query(await fs.readFile(path.join(ROOT, "schema.sql"), "utf8"));
+  const server = http.createServer((req, res) => {
+    const origin = req.headers.origin;
+    if (origin === ORIGIN) {
+      res.setHeader("Access-Control-Allow-Origin", ORIGIN);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, Idempotency-Key");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+      res.setHeader("Vary", "Origin");
+    }
+    if (req.method === "OPTIONS") {
+      if (origin !== ORIGIN) return json(res, 403, { error: "Origin not allowed." });
+      res.writeHead(204); return res.end();
+    }
+    route(req, res).catch((error) => {
+      if (!res.headersSent) json(res, error.status || 500, { error: error.status ? error.message : "Control plane request failed." });
+      else res.destroy();
+      if (!error.status) process.stderr.write(`[control-plane] ${error.message}\n`);
+    });
+  });
+  server.listen(PORT, "0.0.0.0");
+  const shutdown = async () => { server.close(); await pool.end(); process.exit(0); };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
+}
+main().catch((error) => { process.stderr.write(`[control-plane] startup failed: ${error.message}\n`); process.exit(1); });
