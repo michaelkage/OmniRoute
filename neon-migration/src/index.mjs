@@ -12,7 +12,8 @@ import { parsePositiveInteger, validFormat, validDigest, validId } from "./contr
 const SECRET = process.env.OMNIROUTE_MIGRATION_SECRET;
 const PORTAL_ORIGIN = process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN;
 const BUCKET = process.env.OMNIROUTE_MIGRATION_BUCKET || "uploads";
-const MAX_BYTES = parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 4 * 1024 ** 3);
+const MAX_BYTES = Math.min(parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 4 * 1024 ** 3), 4 * 1024 ** 3);
+const MAX_JSON_BYTES = Math.min(parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_JSON_BYTES, 32 * 1024 ** 2), 32 * 1024 ** 2);
 const URL_TTL_SECONDS = 3600;
 const CLAIM_LEASE_SECONDS = 900;
 const MIGRATION_PREFIX = "omniroute/migrations/";
@@ -116,7 +117,7 @@ async function route(request) {
     const format = validFormat(body?.filename);
     const minimumBytes = format === "sqlite" ? 4096 : 2;
     if (!body || !format || !Number.isSafeInteger(body.byteLength) ||
-        body.byteLength < minimumBytes || body.byteLength > MAX_BYTES || !validDigest(body.sha256)) {
+        body.byteLength < minimumBytes || body.byteLength > (format === "json" ? MAX_JSON_BYTES : MAX_BYTES) || !validDigest(body.sha256)) {
       return json({ error: "Provide a supported filename, valid size and SHA-256 checksum." }, 400);
     }
     const id = randomUUID();
@@ -198,7 +199,7 @@ async function route(request) {
   if (action === "claim") {
     const result = await pool.query(
       `UPDATE omniroute_migrations
-       SET state='restoring', claimed_at=COALESCE(claimed_at, now()),
+       SET state='restoring', claimed_at=COALESCE(claimed_at, now()), failure_code=NULL,
            claim_lease_until=now() + ($2 * interval '1 second')
        WHERE id=$1 AND installation_id=$3 AND expires_at > now()
          AND (state IN ('ready','failed') OR (state='restoring' AND claim_lease_until < now()))
