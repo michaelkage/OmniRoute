@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: neon-migration-bundle
@@ -38,16 +38,6 @@ jobs:
           base64 -w0 dist/omnimigrate.zip > dist/omnimigrate.zip.b64
           test -s dist/omnimigrate.zip.b64
           wc -c dist/omnimigrate.zip dist/omnimigrate.zip.b64
-      - name: Stage short-lived bundle payload for deployment
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f neon-migration/dist/omnimigrate.zip.b64
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m 'build: stage Neon Function payload for deployment'
-          git fetch origin "${GITHUB_REF_NAME}"
-          git rebase "origin/${GITHUB_REF_NAME}"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
       - name: Upload deployment bundle and base64 payload
         uses: actions/upload-artifact@v4
         with:
