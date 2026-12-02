@@ -197,7 +197,7 @@ async function route(request) {
     try {
       await client.query("BEGIN");
       const selected = await client.query(
-        "SELECT object_key, state FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 FOR UPDATE",
+        "SELECT object_key, state, completed_at FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 FOR UPDATE",
         [id, installationId],
       );
       const migration = selected.rows[0];
@@ -205,13 +205,13 @@ async function route(request) {
         await client.query("ROLLBACK");
         return json({ error: "Not found." }, 404);
       }
-      if (migration.state !== "completed") {
+      if (!["completed", "failed"].includes(migration.state) || !migration.completed_at) {
         await client.query("ROLLBACK");
-        return json({ error: "Only completed migrations can be purged." }, 409);
+        return json({ error: "Only previously completed migrations without an active restore can be purged." }, 409);
       }
       await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: migration.object_key }));
       await client.query(
-        "DELETE FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 AND state='completed'",
+        "DELETE FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 AND state IN ('completed','failed') AND completed_at IS NOT NULL",
         [id, installationId],
       );
       await client.query("COMMIT");
