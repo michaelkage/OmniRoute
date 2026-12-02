@@ -2,7 +2,7 @@ name: Deploy OmniRoute migration portal
 
 on:
   push:
-    branches: [feature/render-free-deployment, feat/self-service-deployment-provisioner]
+    branches: [feature/render-free-deployment]
     paths:
       - "portal/**"
       - ".github/workflows/deploy-migration-portal.yml"
