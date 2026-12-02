@@ -22,7 +22,7 @@ CREATE INDEX IF NOT EXISTS cp_sessions_user_idx ON cp_sessions(user_id);
 CREATE TABLE IF NOT EXISTS cp_provider_connections (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES cp_users(id) ON DELETE CASCADE,
-  provider text NOT NULL CHECK (provider IN ('render','neon')),
+  provider text NOT NULL CHECK (provider IN ('render','neon','supabase','hostinger')),
   account_label text NOT NULL,
   encrypted_secret jsonb NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
