@@ -104,8 +104,12 @@ async function cleanupExpiredMigrations() {
     SELECT id, object_key
     FROM omniroute_migrations
     WHERE (
-      (state IN ('created','ready','failed') AND expires_at < now())
-      OR (state='restoring' AND expires_at < now() AND claim_lease_until < now())
+      (state IN ('created','ready') AND expires_at < now())
+      OR (state='failed' AND expires_at < now()
+          AND (completed_at IS NULL OR completed_at < now() - interval '30 days'))
+      OR (state='restoring' AND claim_lease_until < now()
+          AND ((completed_at IS NULL AND expires_at < now())
+               OR completed_at < now() - interval '30 days'))
       OR (state='completed' AND completed_at < now() - interval '30 days')
     )
     ORDER BY expires_at ASC
@@ -118,8 +122,12 @@ async function cleanupExpiredMigrations() {
       `DELETE FROM omniroute_migrations
        WHERE id=$1 AND object_key=$2
          AND (
-           (state IN ('created','ready','failed') AND expires_at < now())
-           OR (state='restoring' AND expires_at < now() AND claim_lease_until < now())
+           (state IN ('created','ready') AND expires_at < now())
+           OR (state='failed' AND expires_at < now()
+               AND (completed_at IS NULL OR completed_at < now() - interval '30 days'))
+           OR (state='restoring' AND claim_lease_until < now()
+               AND ((completed_at IS NULL AND expires_at < now())
+                    OR completed_at < now() - interval '30 days'))
            OR (state='completed' AND completed_at < now() - interval '30 days')
          )`,
       [row.id, row.object_key],
@@ -236,8 +244,10 @@ async function route(request) {
        WHERE id=$1 AND installation_id=$3
          AND (
            (state='completed' AND completed_at > now() - interval '30 days')
-           OR (state IN ('ready','failed') AND expires_at > now())
-           OR (state='restoring' AND expires_at > now() AND claim_lease_until < now())
+           OR (state='ready' AND expires_at > now())
+           OR (state='failed' AND (expires_at > now() OR completed_at > now() - interval '30 days'))
+           OR (state='restoring' AND claim_lease_until < now()
+               AND (expires_at > now() OR completed_at > now() - interval '30 days'))
          )
        RETURNING * `,
       [id, CLAIM_LEASE_SECONDS, installationId],
