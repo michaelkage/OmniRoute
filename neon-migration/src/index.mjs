@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { hashReadableBody } from "./stream-hash.mjs";
 import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
 import { parseTriggerDelivery } from "@neon/functions/triggers";
@@ -278,6 +279,14 @@ async function route(request) {
         head.Metadata?.sha256 !== migration.sha256 ||
         head.Metadata?.migrationid !== id) {
       return json({ error: "Uploaded object does not match the declared size and checksum metadata." }, 422);
+    }
+    // Object metadata is supplied by the uploader and is not proof of the
+    // object's contents. Stream the stored bytes through SHA-256 before
+    // changing the migration to ready; never buffer a database export in RAM.
+    const stored = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: migration.object_key }));
+    const actual = await hashReadableBody(stored.Body);
+    if (actual.byteLength !== Number(migration.byte_length) || actual.sha256 !== migration.sha256) {
+      return json({ error: "Uploaded object content failed SHA-256 verification." }, 422);
     }
     const finalized = await pool.query(
       `UPDATE omniroute_migrations SET state='ready', uploaded_at=now()
