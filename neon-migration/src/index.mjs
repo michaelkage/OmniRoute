@@ -250,8 +250,8 @@ async function route(request) {
     const code = typeof body?.failureCode === "string" ? body.failureCode.slice(0, 80) : "restore_failed";
     await pool.query(
       `UPDATE omniroute_migrations SET state='failed', failure_code=$2, claim_lease_until=NULL
-       WHERE id=$1 AND state='restoring' AND claim_lease_until > now()`,
-      [id, code],
+       WHERE id=$1 AND installation_id=$3 AND state='restoring' AND claim_lease_until > now()`,
+      [id, code, installationId],
     );
     return json({ id, state: "failed" });
   }
