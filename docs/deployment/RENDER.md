@@ -68,6 +68,29 @@ heap or snapshot ceiling merely to silence a failed operation.
 A configured `DATABASE_URL` is not proof that snapshots are working. Check for the
 successful snapshot log entry.
 
+## Database migration formats
+
+OmniRoute supports importing both native SQLite database files (`.db`, `.sqlite`, and
+`.sqlite3`) and OmniRoute JSON database exports. Use the format-aware importer in the
+dashboard for manual imports. A JSON export is not a SQLite file and must never be passed
+to `sqlite3` or renamed to a SQLite extension.
+
+The planned remote migration portal will stage either supported format in private Neon
+Object Storage before Render boots. Render will retrieve the selected migration and dispatch
+it through the existing SQLite or JSON import path. The remote migration workflow is not
+enabled by this deployment profile yet; do not assume an uploaded object will be restored
+automatically.
+
+Remote migration ownership is installation- and account-bound. The migration service will
+verify an authenticated owner and the target OmniRoute installation before issuing upload
+or download URLs. Future Neon Auth and Supabase Auth sign-in options will establish identity;
+they do not, by themselves, grant access to another user's database or provider resources.
+The static portal will never contain Neon credentials, database URLs, or reusable installation
+secrets.
+
+See [Remote database migration architecture](../architecture/REMOTE_DATABASE_MIGRATION.md)
+for the protocol, identity model, security requirements, restore behavior, and rollout gates.
+
 ## Updating
 
 The Blueprint disables automatic deploys intentionally. This prevents a maintainer's
