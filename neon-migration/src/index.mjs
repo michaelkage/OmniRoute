@@ -138,7 +138,7 @@ async function cleanupExpiredMigrations() {
 }
 
 async function route(request) {
-  if (!SECRET || !PORTAL_ORIGIN || !process.env.DATABASE_URL ||
+  if (!SECRET || !/^[a-f0-9]{64}$/i.test(SECRET) || !PORTAL_ORIGIN || !process.env.DATABASE_URL ||
       !process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY ||
       !process.env.AWS_ENDPOINT_URL_S3) {
     return json({ error: "Migration service is not configured." }, 503);
