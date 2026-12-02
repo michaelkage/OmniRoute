@@ -277,11 +277,11 @@ async function route(req, res) {
     } finally {
       client.release();
     }
-    const render = await connectionFor(session.user_id, "render");
-    const neon = await connectionFor(session.user_id, "neon");
     const deploymentId = created.id;
-    await pool.query("INSERT INTO cp_deployment_steps(deployment_id,step_key,state,attempts,started_at) VALUES($1,'neon-project','running',1,now())", [deploymentId]);
     try {
+      const render = await connectionFor(session.user_id, "render");
+      const neon = await connectionFor(session.user_id, "neon");
+      await pool.query("INSERT INTO cp_deployment_steps(deployment_id,step_key,state,attempts,started_at) VALUES($1,'neon-project','running',1,now())", [deploymentId]);
       let projectId = planInput.neonProjectId;
       let branchId = planInput.neonBranchId;
       if (planInput.createNeonProject) {
@@ -297,13 +297,24 @@ async function route(req, res) {
       await pool.query("UPDATE cp_deployment_steps SET state='completed',result=$2,completed_at=now() WHERE deployment_id=$1 AND step_key='database-connection'", [deploymentId, { projectId, branchId, configured: true }]);
       await pool.query("INSERT INTO cp_deployment_steps(deployment_id,step_key,state,attempts,started_at) VALUES($1,'render-service','running',1,now())", [deploymentId]);
       const serviceName = String(planInput.serviceName).slice(0, 50);
+      const initialPassword = randomToken(24);
       const env = {
         NODE_ENV: "production",
         HOSTNAME: "0.0.0.0",
+        DATA_DIR: "/tmp/omniroute-data",
+        REQUIRE_API_KEY: "true",
+        OMNIROUTE_MEMORY_MB: "192",
+        OMNI_MAX_CONCURRENT_CONNECTIONS: "4",
+        OMNIROUTE_DISABLE_STARTUP_MODEL_CATALOG_WARMUP: "1",
         DATABASE_URL: databaseUrl,
         OMNIROUTE_NEON_PERSISTENCE: "1",
+        OMNIROUTE_NEON_SNAPSHOT_INTERVAL_MS: "600000",
+        OMNIROUTE_NEON_SNAPSHOT_RETENTION: "3",
+        OMNIROUTE_NEON_MAX_SNAPSHOT_BYTES: "67108864",
+        OMNIROUTE_NEON_HELPER_MEMORY_MB: "64",
         JWT_SECRET: randomToken(48),
         API_KEY_SECRET: randomToken(48),
+        INITIAL_PASSWORD: initialPassword,
       };
       const service = await createRenderService(render.token, {
         name: serviceName,
@@ -325,7 +336,10 @@ async function route(req, res) {
         "UPDATE cp_deployment_steps SET state='completed',result=$2,completed_at=now() WHERE deployment_id=$1 AND step_key='render-service'",
         [deploymentId, result],
       );
-      await pool.query("UPDATE cp_deployments SET state='deploying',resources=$2,updated_at=now() WHERE id=$1", [deploymentId, result]);
+      await pool.query(
+        "UPDATE cp_deployments SET state='deploying',resources=$2,initial_password_envelope=$3,updated_at=now() WHERE id=$1",
+        [deploymentId, result, encryptSecret(initialPassword)],
+      );
       await audit(session.user_id, "deployment.provision", "deployment", deploymentId, { templateId: "render-neon", projectId, renderServiceId: result.renderServiceId });
       return json(res, 202, { deployment: { id: deploymentId, state: "deploying", ...result } });
     } catch (error) {
@@ -335,10 +349,72 @@ async function route(req, res) {
       throw error;
     }
   }
+  const passwordMatch = url.pathname.match(/^\/api\/deployments\/([0-9a-f-]{36})\/initial-password$/i);
+  if (passwordMatch && req.method === "POST") {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const selected = await client.query(
+        "SELECT initial_password_envelope FROM cp_deployments WHERE id=$1 AND user_id=$2 AND initial_password_revealed_at IS NULL FOR UPDATE",
+        [passwordMatch[1], session.user_id],
+      );
+      const envelope = selected.rows[0]?.initial_password_envelope;
+      if (!envelope) {
+        await client.query("ROLLBACK");
+        return json(res, 409, { error: "The initial password has already been revealed or is unavailable. Reset it through your hosting provider." });
+      }
+      await client.query(
+        "UPDATE cp_deployments SET initial_password_envelope=NULL,initial_password_revealed_at=now() WHERE id=$1",
+        [passwordMatch[1]],
+      );
+      await client.query("COMMIT");
+      return json(res, 200, { initialPassword: decryptSecret(envelope) });
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally { client.release(); }
+  }
   const deploymentMatch = url.pathname.match(/^\/api\/deployments\/([0-9a-f-]{36})$/i);
   if (deploymentMatch && req.method === "GET") {
-    const result = await pool.query("SELECT id,template_id,state,resources,error_code,created_at,updated_at FROM cp_deployments WHERE id=$1 AND user_id=$2", [deploymentMatch[1], session.user_id]);
+    let result = await pool.query("SELECT id,template_id,state,resources,error_code,created_at,updated_at FROM cp_deployments WHERE id=$1 AND user_id=$2", [deploymentMatch[1], session.user_id]);
     if (!result.rowCount) return json(res, 404, { error: "Deployment not found." });
+    const deployment = result.rows[0];
+    if (["deploying", "verifying"].includes(deployment.state) && deployment.resources?.renderServiceId && deployment.resources?.renderDeployId) {
+      try {
+        const render = await connectionFor(session.user_id, "render");
+        const deploy = await getRenderDeploy(render.token, deployment.resources.renderServiceId, deployment.resources.renderDeployId);
+        const terminalFailure = ["build_failed", "update_failed", "pre_deploy_failed", "canceled"].includes(deploy.status);
+        if (terminalFailure) {
+          await pool.query("UPDATE cp_deployments SET state='failed',error_code=$2,updated_at=now() WHERE id=$1", [deployment.id, deploy.status]);
+        } else if (deploy.status === "live") {
+          const service = await getRenderService(render.token, deployment.resources.renderServiceId);
+          const appUrl = service?.serviceDetails?.url || deployment.resources.applicationUrl;
+          let healthy = false;
+          if (typeof appUrl === "string") {
+            const parsed = new URL(appUrl);
+            if (parsed.protocol === "https:" && parsed.hostname.endsWith(".onrender.com")) {
+              try {
+                const health = await fetch(new URL("/api/health", parsed), { signal: AbortSignal.timeout(5_000) });
+                healthy = health.ok;
+              } catch { healthy = false; }
+            }
+          }
+          const nextState = healthy ? "completed" : "verifying";
+          await pool.query(
+            "UPDATE cp_deployments SET state=$2,resources=resources || $3::jsonb,updated_at=now() WHERE id=$1",
+            [deployment.id, nextState, { deployStatus: deploy.status, applicationUrl: appUrl || null, healthVerified: healthy }],
+          );
+        } else {
+          await pool.query(
+            "UPDATE cp_deployments SET resources=resources || $2::jsonb,updated_at=now() WHERE id=$1",
+            [deployment.id, { deployStatus: deploy.status }],
+          );
+        }
+        result = await pool.query("SELECT id,template_id,state,resources,error_code,created_at,updated_at FROM cp_deployments WHERE id=$1 AND user_id=$2", [deployment.id, session.user_id]);
+      } catch {
+        // Provider polling is best-effort; persisted deployment state remains authoritative.
+      }
+    }
     return json(res, 200, { deployment: result.rows[0] });
   }
   return json(res, 404, { error: "Not found." });
