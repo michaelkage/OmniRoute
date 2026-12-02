@@ -58,12 +58,31 @@ async function createRealSqlite() {
     await waitForHealth(`http://127.0.0.1:${port}/api/health/ping`, child);
     const dbPath = path.join(dir, "storage.sqlite");
     assert(fs.existsSync(dbPath), "App did not create its SQLite database.");
-    const db = new Database(dbPath);
-    db.pragma("journal_mode = DELETE");
-    db.exec("CREATE TABLE IF NOT EXISTS migration_e2e_sentinel (id INTEGER PRIMARY KEY, value TEXT NOT NULL)");
-    db.prepare("INSERT INTO migration_e2e_sentinel(value) VALUES (?)").run("omniroute-render-neon-restore-ok");
-    db.pragma("wal_checkpoint(FULL)");
-    db.close();
+    let databaseReady = false;
+    let lastDatabaseError;
+    const databaseDeadline = Date.now() + 120_000;
+    while (!databaseReady && Date.now() < databaseDeadline) {
+      let db;
+      try {
+        db = new Database(dbPath, { timeout: 5_000 });
+        db.pragma("busy_timeout = 5000");
+        db.pragma("journal_mode = DELETE");
+        db.exec("CREATE TABLE IF NOT EXISTS migration_e2e_sentinel (id INTEGER PRIMARY KEY, value TEXT NOT NULL)");
+        db.prepare("INSERT INTO migration_e2e_sentinel(value) VALUES (?)").run("omniroute-render-neon-restore-ok");
+        db.pragma("wal_checkpoint(FULL)");
+        db.close();
+        databaseReady = true;
+      } catch (error) {
+        lastDatabaseError = error;
+        try { db?.close(); } catch {}
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/SQLITE_BUSY|SQLITE_LOCKED|database is locked/i.test(message)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      }
+    }
+    if (!databaseReady) {
+      throw new Error(`Source SQLite database remained locked after 120 seconds: ${lastDatabaseError?.message || "unknown lock"}`);
+    }
     const bytes = fs.readFileSync(dbPath);
     assert(bytes.length >= 4096, "Generated SQLite database is below the migration minimum size.");
     return bytes;
