@@ -608,10 +608,10 @@
     "socket.io-parser": "^4.2.7",
     "tar": "^8.0.0",
     "libxmljs2": {
-      "minimatch": "^11.0.4"
+      "minimatch": "^11.0.9"
     },
     "rimraf": {
-      "minimatch@9": "^11.0.4"
+      "minimatch@9": "^11.0.9"
     },
     "@apidevtools/json-schema-ref-parser": {
       "js-yaml": "^5.4.2"
