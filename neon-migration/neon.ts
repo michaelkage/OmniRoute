@@ -26,7 +26,7 @@ export default defineConfig({
           required: true,
         },
         OMNIROUTE_MIGRATION_BUCKET: {
-          value: process.env.OMNIROUTE_MIGRATION_BUCKET ?? "uploads",
+          value: process.env.OMNIROUTE_MIGRATION_BUCKET ?? "omniroute-migrations",
           required: true,
         },
       },
