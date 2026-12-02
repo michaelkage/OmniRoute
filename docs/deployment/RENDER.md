@@ -82,6 +82,8 @@ downloads and verifies the selected object before atomically staging SQLite as s
 or JSON as db.json; the existing JSON-to-SQLite startup migration remains responsible for
 importing JSON.
 
+JSON uploads are capped at 32 MiB on the Free profile because the legacy JSON-to-SQLite importer parses the full document in memory; use SQLite for larger databases. SQLite uploads are capped at 4 GiB.
+
 The first release is single-owner and single-installation. It uses one high-entropy
 OMNIROUTE_MIGRATION_SECRET configured only on the Neon Function and Render, and entered
 manually into the portal for the current browser session. Neon Auth, Supabase Auth, OAuth,
