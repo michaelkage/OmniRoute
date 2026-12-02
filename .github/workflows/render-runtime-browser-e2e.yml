@@ -1,4 +1,4 @@
-name: Disposable Render browser and Storage smoke
+name: Disposable Render browser and Storage smoke # rerun against the low-memory runtime profile
 
 on:
   workflow_dispatch:
