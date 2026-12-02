@@ -49,6 +49,7 @@ jobs:
           node --check scripts/neon/persistence.mjs
           node --check scripts/neon/remote-start.mjs
           node --check neon-migration/src/index.mjs
+          node --check neon-migration/scripts/configure-cors.mjs
           node --check portal/app.js
           node --check portal/sha256.js
 
