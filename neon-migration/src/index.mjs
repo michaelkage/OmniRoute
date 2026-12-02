@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { normalizePortalOrigin } from "./config.mjs";
 import { hashReadableBody } from "./stream-hash.mjs";
 import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
@@ -15,7 +16,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { parsePositiveInteger, validFormat, validDigest, validId, matchesBearerSecret } from "./contracts.mjs";
 
 const SECRET = process.env.OMNIROUTE_MIGRATION_SECRET;
-const PORTAL_ORIGIN = (() => {\n  const configured = process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN;\n  if (!configured) return "";\n  try {\n    const parsed = new URL(configured);\n    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.origin === "null") return "";\n    return parsed.origin;\n  } catch { return ""; }\n})();
+const PORTAL_ORIGIN = normalizePortalOrigin(process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN);;
 const BUCKET = process.env.OMNIROUTE_MIGRATION_BUCKET || "omniroute-migrations";
 const MAX_BYTES = Math.min(parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 128 * 1024 ** 2), 128 * 1024 ** 2);
 const MAX_JSON_BYTES = Math.min(parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_JSON_BYTES, 8 * 1024 ** 2), 8 * 1024 ** 2);
