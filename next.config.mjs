@@ -14,6 +14,7 @@ import {
 import { shouldBuildStandalone } from "./scripts/build/backendOnlyPages.mjs";
 import {
   filterKnownInfrastructureWarnings,
+  isCodexOptionalNativeRequireWarning,
   isNextIntlExtractorDynamicImportWarning,
 } from "./scripts/build/knownBuildWarnings.mjs";
 
@@ -394,6 +395,7 @@ const nextConfig = {
     config.ignoreWarnings = [
       ...(config.ignoreWarnings || []),
       isNextIntlExtractorDynamicImportWarning,
+      isCodexOptionalNativeRequireWarning,
     ];
     // Locale catalogs (src/i18n/messages/*.json) are only ever read whole, through
     // the dynamic import in src/i18n/request.ts. As `json` modules webpack keeps
