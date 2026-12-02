@@ -183,29 +183,95 @@ async function route(req, res) {
     const connection = await connectionFor(session.user_id, resourceMatch[1]);
     return json(res, 200, { resources: await listProviderResources(connection.provider, connection.token) });
   }
+  if (url.pathname === "/api/deployments/plan" && req.method === "POST") {
+    const body = await readJson(req);
+    if (body.templateId !== "render-neon" || !body.renderOwnerId) return json(res, 400, { error: "Select the Render + Neon preset and a Render workspace." });
+    const render = await connectionFor(session.user_id, "render");
+    const neon = await connectionFor(session.user_id, "neon");
+    const renderResources = await listProviderResources("render", render.token);
+    if (!renderResources.some((resource) => resource.id === body.renderOwnerId)) return json(res, 400, { error: "The selected Render workspace is not accessible through this connection." });
+    if (body.createNeonProject) {
+      if (typeof body.neonProjectName !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9 _-]{2,60}$/.test(body.neonProjectName) ||
+          typeof body.neonRegionId !== "string" || !/^aws-[a-z0-9-]+$/.test(body.neonRegionId)) {
+        return json(res, 400, { error: "Provide a valid new Neon project name and AWS region ID." });
+      }
+    } else {
+      const projects = await listProviderResources("neon", neon.token);
+      if (!projects.some((resource) => resource.id === body.neonProjectId)) return json(res, 400, { error: "The selected Neon project is not accessible through this connection." });
+    }
+    const branch = body.branch || "feature/render-free-deployment";
+    if (typeof branch !== "string" || !/^[A-Za-z0-9._/-]{1,120}$/.test(branch) || branch.includes("..")) return json(res, 400, { error: "The Git branch name is invalid." });
+    const input = {
+      templateId: "render-neon", renderOwnerId: body.renderOwnerId,
+      neonProjectId: body.createNeonProject ? null : body.neonProjectId,
+      neonBranchId: body.neonBranchId || null,
+      createNeonProject: Boolean(body.createNeonProject),
+      neonProjectName: body.neonProjectName || null, neonRegionId: body.neonRegionId || null,
+      serviceName: String(body.serviceName || `omniroute-${session.github_login.toLowerCase().replace(/[^a-z0-9-]/g,"-")}`).slice(0, 50),
+      branch, renderRegion: body.renderRegion || "oregon", renderPlan: body.renderPlan || "free",
+      repo: "https://github.com/michaelkage/OmniRoute"
+    };
+    const token = randomToken(32);
+    const result = await pool.query(
+      "INSERT INTO cp_deployment_plans(user_id,token_hash,input,expires_at) VALUES($1,$2,$3,now()+interval '10 minutes') RETURNING id,expires_at",
+      [session.user_id, sha256(token), input],
+    );
+    await audit(session.user_id, "deployment.plan", "deployment_plan", result.rows[0].id, { templateId: input.templateId });
+    return json(res, 201, { plan: {
+      id: result.rows[0].id, confirmationToken: token, expiresAt: result.rows[0].expires_at,
+      actions: [
+        { action: input.createNeonProject ? "create" : "reuse", provider: "neon", resource: input.createNeonProject ? input.neonProjectName : input.neonProjectId },
+        { action: "create", provider: "render", resource: input.serviceName },
+        { action: "configure", provider: "render", resource: "DATABASE_URL and application secrets" }
+      ],
+      permissions: ["Neon project read; project creation only when selected", "Render workspace read and web-service create", "Render service environment-variable write"],
+      destructive: false
+    }});
+  }
   if (url.pathname === "/api/deployments" && req.method === "POST") {
     const body = await readJson(req);
     const key = req.headers["idempotency-key"];
     if (typeof key !== "string" || !/^[a-zA-Z0-9._:-]{16,128}$/.test(key)) return json(res, 400, { error: "Supply a unique Idempotency-Key header (16-128 safe characters)." });
     const prior = await pool.query("SELECT * FROM cp_deployments WHERE user_id=$1 AND idempotency_key=$2", [session.user_id, key]);
     if (prior.rowCount) return json(res, 200, { deployment: prior.rows[0], replayed: true });
-    if (body.templateId !== "render-neon") return json(res, 400, { error: "This control-plane release supports the Render + Neon preset only." });
+    if (typeof body.planId !== "string" || typeof body.confirmationToken !== "string") return json(res, 400, { error: "Create and review a deployment plan before confirming provisioning." });
+    const client = await pool.connect();
+    let created;
+    let planInput;
+    try {
+      await client.query("BEGIN");
+      const selected = await client.query(
+        "SELECT * FROM cp_deployment_plans WHERE id=$1 AND user_id=$2 AND expires_at>now() AND consumed_at IS NULL FOR UPDATE",
+        [body.planId, session.user_id],
+      );
+      const planRow = selected.rows[0];
+      if (!planRow || !safeEqual(sha256(body.confirmationToken), planRow.token_hash)) {
+        await client.query("ROLLBACK");
+        return json(res, 409, { error: "Deployment approval is invalid, expired or already used. Generate a fresh plan." });
+      }
+      planInput = planRow.input;
+      await client.query("UPDATE cp_deployment_plans SET consumed_at=now() WHERE id=$1", [planRow.id]);
+      const inserted = await client.query(
+        "INSERT INTO cp_deployments(user_id,idempotency_key,template_id,state,input) VALUES($1,$2,'render-neon','provisioning',$3) RETURNING *",
+        [session.user_id, key, planInput],
+      );
+      created = inserted.rows[0];
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
     const render = await connectionFor(session.user_id, "render");
     const neon = await connectionFor(session.user_id, "neon");
-    if (!body.renderOwnerId || (!body.neonProjectId && !(body.createNeonProject && body.neonProjectName && body.neonRegionId))) {
-      return json(res, 400, { error: "Select a Render workspace and an existing Neon project, or request a new Neon project with name and region." });
-    }
-    const created = await pool.query(
-      "INSERT INTO cp_deployments(user_id,idempotency_key,template_id,state,input) VALUES($1,$2,'render-neon','provisioning',$3) RETURNING *",
-      [session.user_id, key, { ...body, renderToken: undefined, neonToken: undefined }],
-    );
-    const deploymentId = created.rows[0].id;
+    const deploymentId = created.id;
     await pool.query("INSERT INTO cp_deployment_steps(deployment_id,step_key,state,attempts,started_at) VALUES($1,'neon-project','running',1,now())", [deploymentId]);
     try {
-      let projectId = body.neonProjectId;
-      let branchId = body.neonBranchId;
-      if (body.createNeonProject) {
-        const project = await createNeonProject(neon.token, { name: body.neonProjectName, regionId: body.neonRegionId });
+      let projectId = planInput.neonProjectId;
+      let branchId = planInput.neonBranchId;
+      if (planInput.createNeonProject) {
+        const project = await createNeonProject(neon.token, { name: planInput.neonProjectName, regionId: planInput.neonRegionId });
         projectId = project.id;
         branchId = project.default_branch_id;
         await pool.query("UPDATE cp_deployment_steps SET state='completed',result=$2,completed_at=now() WHERE deployment_id=$1 AND step_key='neon-project'", [deploymentId, { projectId, branchId }]);
@@ -216,7 +282,7 @@ async function route(req, res) {
       const databaseUrl = await getNeonConnectionUri(neon.token, projectId, branchId);
       await pool.query("UPDATE cp_deployment_steps SET state='completed',result=$2,completed_at=now() WHERE deployment_id=$1 AND step_key='database-connection'", [deploymentId, { projectId, branchId, configured: true }]);
       await pool.query("INSERT INTO cp_deployment_steps(deployment_id,step_key,state,attempts,started_at) VALUES($1,'render-service','running',1,now())", [deploymentId]);
-      const serviceName = String(body.serviceName || `omniroute-${session.github_login.toLowerCase().replace(/[^a-z0-9-]/g,"-")}`).slice(0, 50);
+      const serviceName = String(planInput.serviceName).slice(0, 50);
       const env = {
         NODE_ENV: "production",
         HOSTNAME: "0.0.0.0",
@@ -227,11 +293,11 @@ async function route(req, res) {
       };
       const service = await createRenderService(render.token, {
         name: serviceName,
-        ownerId: body.renderOwnerId,
-        repo: body.repo || "https://github.com/michaelkage/OmniRoute",
-        branch: body.branch || "feature/render-free-deployment",
-        region: body.renderRegion || "oregon",
-        plan: body.renderPlan || "free",
+        ownerId: planInput.renderOwnerId,
+        repo: "https://github.com/michaelkage/OmniRoute",
+        branch: planInput.branch,
+        region: planInput.renderRegion,
+        plan: planInput.renderPlan,
         env,
       });
       const result = {
