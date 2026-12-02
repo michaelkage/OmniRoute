@@ -10,13 +10,12 @@ import {
   HeadObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
-  PutBucketCorsCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { parsePositiveInteger, validFormat, validDigest, validId, matchesBearerSecret } from "./contracts.mjs";
 
 const SECRET = process.env.OMNIROUTE_MIGRATION_SECRET;
-const PORTAL_ORIGIN = normalizePortalOrigin(process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN);;
+const PORTAL_ORIGIN = normalizePortalOrigin(process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN);
 const BUCKET = process.env.OMNIROUTE_MIGRATION_BUCKET || "omniroute-migrations";
 const MAX_BYTES = Math.min(parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 128 * 1024 ** 2), 128 * 1024 ** 2);
 const MAX_JSON_BYTES = Math.min(parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_JSON_BYTES, 8 * 1024 ** 2), 8 * 1024 ** 2);
@@ -36,7 +35,6 @@ const s3 = new S3Client({
 });
 
 let schemaReady;
-let corsReady;
 function json(data, status = 200, headers = {}) {
   return Response.json(data, {
     status,
@@ -90,21 +88,6 @@ async function ensureSchema() {
     });
   }
   await schemaReady;
-  if (!corsReady) {
-    corsReady = s3.send(new PutBucketCorsCommand({
-      Bucket: BUCKET,
-      CORSConfiguration: {
-        CORSRules: [{
-          AllowedOrigins: [PORTAL_ORIGIN],
-          AllowedMethods: ["PUT", "GET", "HEAD"],
-          AllowedHeaders: ["*"],
-          ExposeHeaders: ["ETag"],
-          MaxAgeSeconds: 3600,
-        }],
-      },
-    })).catch((error) => { corsReady = undefined; throw error; });
-  }
-  await corsReady;
 }
 async function findMigration(id, installationId) {
   const result = await pool.query(
