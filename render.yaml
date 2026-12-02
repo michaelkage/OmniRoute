@@ -28,6 +28,8 @@ services:
       # database restore and Neon snapshot persistence remain enabled.
       - key: OMNIROUTE_DISABLE_BACKGROUND_SERVICES
         value: "1"
+      - key: OMNIROUTE_DISABLE_STARTUP_MODEL_CATALOG_WARMUP
+        value: "1"
       - key: OMNIROUTE_NEON_PERSISTENCE
         value: "1"
       - key: OMNIROUTE_NEON_SNAPSHOT_INTERVAL_MS
