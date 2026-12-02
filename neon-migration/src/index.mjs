@@ -149,6 +149,10 @@ async function route(request) {
   const installationId = "primary";
   await ensureSchema();
 
+  if (request.method === "POST" && path === "/v1/admin/cleanup") {
+    return json({ ok: true, ...(await cleanupExpiredMigrations()) });
+  }
+
   if (request.method === "POST" && path === "/v1/migrations") {
     const body = await request.json().catch(() => null);
     const format = validFormat(body?.filename);
