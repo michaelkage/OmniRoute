@@ -75,18 +75,24 @@ OmniRoute supports importing both native SQLite database files (`.db`, `.sqlite`
 dashboard for manual imports. A JSON export is not a SQLite file and must never be passed
 to `sqlite3` or renamed to a SQLite extension.
 
-The planned remote migration portal will stage either supported format in private Neon
-Object Storage before Render boots. Render will retrieve the selected migration and dispatch
-it through the existing SQLite or JSON import path. The remote migration workflow is not
-enabled by this deployment profile yet; do not assume an uploaded object will be restored
-automatically.
+The remote migration implementation is being built behind an explicit opt-in. The static
+portal uploads SQLite or JSON exports directly to the private Neon uploads bucket through
+short-lived presigned URLs. The Neon Function keeps migration metadata in Postgres. Render
+downloads and verifies the selected object before atomically staging SQLite as storage.sqlite
+or JSON as db.json; the existing JSON-to-SQLite startup migration remains responsible for
+importing JSON.
 
-Remote migration ownership is installation- and account-bound. The migration service will
-verify an authenticated owner and the target OmniRoute installation before issuing upload
-or download URLs. Future Neon Auth and Supabase Auth sign-in options will establish identity;
-they do not, by themselves, grant access to another user's database or provider resources.
-The static portal will never contain Neon credentials, database URLs, or reusable installation
-secrets.
+The first release is single-owner and single-installation. It uses one high-entropy
+OMNIROUTE_MIGRATION_SECRET configured only on the Neon Function and Render, and entered
+manually into the portal for the current browser session. Neon Auth, Supabase Auth, OAuth,
+account linking, and multi-user ownership are paused for a later milestone.
+
+The Docker startup wrapper only attempts remote restore when
+OMNIROUTE_REMOTE_MIGRATION_ID is explicitly configured. If a local database already
+exists, it skips remote restore and does not overwrite it. Do not configure production until
+the Neon Object Storage CORS policy, disposable-branch end-to-end restore, recovery behavior,
+and Render memory use have all been verified. The static portal contains no Neon credentials
+or reusable migration secret.
 
 See [Remote database migration architecture](../architecture/REMOTE_DATABASE_MIGRATION.md)
 for the protocol, identity model, security requirements, restore behavior, and rollout gates.
