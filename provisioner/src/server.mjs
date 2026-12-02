@@ -304,6 +304,7 @@ async function route(req, res) {
         { action: "configure", provider: "render", resource: "DATABASE_URL and application secrets" }
       ],
       permissions: ["Neon project read; project creation only when selected", "Render workspace read and web-service create", "Render service environment-variable write"],
+      limitations: ["This preview provisions Neon Postgres and the Render web service only. Neon Object Storage, the migration Function and scheduled cleanup are not provisioned by this preset yet."],
       destructive: false
     }});
   }
