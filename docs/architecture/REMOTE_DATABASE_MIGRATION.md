@@ -54,7 +54,7 @@ Remote restore is opt-in. It runs only when OMNIROUTE_REMOTE_MIGRATION_ID is con
 
 Otherwise, the wrapper asks the API to claim the selected migration. The API atomically transitions a ready migration to restoring with a 15-minute lease and returns a short-lived presigned GET URL. Render streams the object to a mode-0600 temporary file, enforces the byte limit, verifies SHA-256, validates the file format, fsyncs it, and atomically installs it in DATA_DIR.
 
-The wrapper then starts the existing standalone OmniRoute runtime and waits for /api/health/ping to prove the database responds before marking the migration completed. A failed download or unhealthy startup records a safe failure code. Failed migrations can be claimed again; expired restore leases can be reclaimed. Existing Neon snapshot restore behavior is unchanged.
+The wrapper then starts the existing standalone OmniRoute runtime and waits for /api/health/ping to prove the database responds before marking the migration completed. A failed download or unhealthy startup records a safe failure code. Failed migrations can be claimed again; expired restore leases can be reclaimed. Neon snapshots remain the fallback for boots without an existing local SQLite or JSON database. A staged JSON file or an explicitly selected remote migration takes precedence over snapshot restore; normal snapshot creation continues after the imported database is ready.
 
 ## Data model
 
