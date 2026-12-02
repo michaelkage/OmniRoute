@@ -2,7 +2,7 @@ name: Build Neon migration Function bundle
 
 on:
   push:
-    branches: [feat/remote-database-migration]
+    branches: [feat/remote-database-migration, fix/neon-migration-cors-isolation]
     paths:
       - "neon-migration/**"
       - ".github/workflows/build-neon-migration-bundle.yml"
