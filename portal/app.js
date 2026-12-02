@@ -35,7 +35,7 @@ function authHeaders(extra = {}) {
   return { Authorization: `Bearer ${secret}`, ...extra };
 }
 function requestJson(url, options) {
-  return fetch(url, options).then(async (response) => {
+  return fetch(url, { ...options, signal: options.signal ?? AbortSignal.timeout(30_000) }).then(async (response) => {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || `Migration API returned HTTP ${response.status}`);
     return body;
