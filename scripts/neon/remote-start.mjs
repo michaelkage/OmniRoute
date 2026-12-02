@@ -21,7 +21,7 @@ function configuredLimit(value, fallback, ceiling) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, ceiling) : fallback;
 }
 const MAX_BYTES = configuredLimit(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 4 * 1024 ** 3, 4 * 1024 ** 3);
-const MAX_JSON_BYTES = configuredLimit(process.env.OMNIROUTE_MIGRATION_MAX_JSON_BYTES, 8 * 1024 ** 2, 32 * 1024 ** 2);
+const MAX_JSON_BYTES = configuredLimit(process.env.OMNIROUTE_MIGRATION_MAX_JSON_BYTES, 8 * 1024 ** 2, 8 * 1024 ** 2);
 
 function log(message) { console.log("[REMOTE-MIGRATION] " + message); }
 function authHeaders(extra = {}) {
