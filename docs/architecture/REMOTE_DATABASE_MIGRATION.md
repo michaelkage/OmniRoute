@@ -20,7 +20,7 @@ Status: implementation in progress. Authentication-provider integration is expli
 
 Use a static GitHub Pages portal, a Neon Function migration API, the existing private Neon Object Storage bucket uploads, and an opt-in Render bootstrap wrapper.
 
-The API is the only component allowed to create migration records and mint presigned URLs. The portal uploads directly to the exact object using a five-minute presigned PUT URL. Render claims a ready migration and downloads it using a five-minute presigned GET URL. Neither the portal nor Render receives long-lived S3 credentials.
+The API is the only component allowed to create migration records and mint presigned URLs. The portal uploads directly to the exact object using a one-hour presigned PUT URL. Render claims a ready migration and downloads it using a one-hour presigned GET URL. Neither the portal nor Render receives long-lived S3 credentials.
 
 The Neon Function uses its branch-injected Postgres and Object Storage credentials. The function config is isolated under neon-migration/ so it can be deployed independently from the OmniRoute application. It declares the existing uploads bucket as private.
 
@@ -37,9 +37,9 @@ This is deliberately a single-owner trust boundary, not a reusable public multi-
 ## Formats and validation
 
 - SQLite: accept .db, .sqlite, and .sqlite3. Render verifies byte length and SHA-256, runs PRAGMA integrity_check, and checks the required OmniRoute tables before installation.
-- JSON: accept .json up to 32 MiB on the Render Free profile. The existing legacy importer parses the entire document in memory, so larger JSON exports are rejected and must be converted/exported as SQLite. Render verifies byte length and SHA-256, performs a bounded top-level-object envelope check, and stages it as DATA_DIR/db.json. The existing application importer performs the full JSON parse and schema validation once during boot; the wrapper only marks the migration complete after db.json has been renamed to db.json.migrated. OmniRoute's existing startup migration converts that file into SQLite and preserves the original as db.json.migrated.
+- JSON: accept .json up to 8 MiB on the Render Free profile. The existing legacy importer parses the entire document in memory, so larger JSON exports are rejected and must be converted/exported as SQLite. Render verifies byte length and SHA-256, performs a bounded top-level-object envelope check, and stages it as DATA_DIR/db.json. The existing application importer performs the full JSON parse and schema validation once during boot; the wrapper only marks the migration complete after db.json has been renamed to db.json.migrated. OmniRoute's existing startup migration converts that file into SQLite and preserves the original as db.json.migrated.
 
-The portal computes SHA-256 incrementally from the File stream; it does not load the complete database into browser memory. The API verifies uploaded object length and signed metadata at finalize. The Render bootstrap independently verifies the actual downloaded bytes. A browser-supplied checksum is only a declaration until Render has verified the downloaded object.
+The portal computes SHA-256 incrementally from the File stream; it does not load the complete database into browser memory. The API verifies uploaded object length and signed metadata at finalize. Presigned upload and download URLs expire after one hour. The Render bootstrap independently verifies the actual downloaded bytes. A browser-supplied checksum is only a declaration until Render has verified the downloaded object.
 
 The object is stored unchanged. SQLite and JSON are never confused, and JSON is never passed to sqlite3.
 
@@ -47,10 +47,12 @@ The object is stored unchanged. SQLite and JSON are never confused, and JSON is 
 
 1. The operator enters the trusted Neon Function URL and migration secret in the portal and selects a supported file.
 2. The portal computes SHA-256 incrementally and calls POST /v1/migrations with filename, byte length, and checksum.
-3. The API enforces the configured size cap, creates a random migration ID and object key, persists metadata, and returns a five-minute presigned PUT URL with signed content and metadata headers.
+3. The API enforces the configured size cap, creates a random migration ID and object key, persists metadata, and returns a one-hour presigned PUT URL with signed content and metadata headers.
 4. The browser uploads directly to the private bucket.
 5. The portal calls POST /v1/migrations/:id/finalize. The API verifies object length and signed metadata, then marks the migration ready.
 6. The portal displays the migration ID. The operator explicitly configures that ID on the intended Render service.
+
+An hourly Neon Function trigger removes abandoned objects and metadata after 24 hours and completed objects after 30 days. It deletes objects explicitly because Neon Object Storage lifecycle rules are not enforced.
 
 The current portal and API are scoped to the exact configured Pages origin. Object Storage CORS must be verified/configured for that origin and the signed headers on a disposable branch before the portal is published.
 
