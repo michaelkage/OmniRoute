@@ -52,7 +52,7 @@ The object is stored unchanged. SQLite and JSON are never confused, and JSON is 
 5. The portal calls POST /v1/migrations/:id/finalize. The API verifies object length and signed metadata, then marks the migration ready.
 6. The portal displays the migration ID. The operator explicitly configures that ID on the intended Render service.
 
-An hourly Neon Function trigger removes abandoned objects and metadata after 24 hours and completed objects after 30 days. It deletes objects explicitly because Neon Object Storage lifecycle rules are not enforced.
+An hourly Neon Function trigger removes abandoned objects and metadata after 24 hours and completed objects after 30 days. A completed migration remains claimable during that 30-day recovery window so Render can recover after an ephemeral filesystem reset; after retention expires, Neon snapshots are the fallback. The trigger deletes objects explicitly because Neon Object Storage lifecycle rules are not enforced.
 
 The current portal and API are scoped to the exact configured Pages origin. Object Storage CORS must be verified/configured for that origin and the signed headers on a disposable branch before the portal is published.
 
