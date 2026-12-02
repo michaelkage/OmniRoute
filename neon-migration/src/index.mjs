@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { claimMigrationLease, renewMigrationLease, completeMigrationLease, failMigrationLease } from "./lease.mjs";
 import { normalizePortalOrigin } from "./config.mjs";
 import { hashReadableBody } from "./stream-hash.mjs";
 import { Pool } from "pg";
@@ -75,9 +76,11 @@ async function ensureSchema() {
         uploaded_at timestamptz,
         claimed_at timestamptz,
         claim_lease_until timestamptz,
+        claim_token text,
         completed_at timestamptz,
         failure_code text
       );
+      ALTER TABLE omniroute_migrations ADD COLUMN IF NOT EXISTS claim_token text;
       CREATE INDEX IF NOT EXISTS omniroute_migrations_ready_idx
         ON omniroute_migrations (installation_id, state, created_at DESC);
       CREATE INDEX IF NOT EXISTS omniroute_migrations_expiry_idx
@@ -207,13 +210,13 @@ async function route(request) {
         await client.query("ROLLBACK");
         return json({ error: "Not found." }, 404);
       }
-      if (!["completed", "failed"].includes(migration.state) || migration.claim_lease_until || (migration.state === "completed" && !migration.completed_at)) {
+      if (!["completed", "failed"].includes(migration.state) || migration.claim_lease_until || migration.claim_token || (migration.state === "completed" && !migration.completed_at)) {
         await client.query("ROLLBACK");
         return json({ error: "Only previously completed migrations without an active restore can be purged." }, 409);
       }
       await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: migration.object_key }));
       await client.query(
-        "DELETE FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 AND state IN ('completed','failed') AND claim_lease_until IS NULL",
+        "DELETE FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 AND state IN ('completed','failed') AND claim_lease_until IS NULL AND claim_token IS NULL",
         [id, installationId],
       );
       await client.query("COMMIT");
@@ -287,22 +290,11 @@ async function route(request) {
   }
 
   if (action === "claim") {
-    const result = await pool.query(
-      `UPDATE omniroute_migrations
-       SET state='restoring', claimed_at=COALESCE(claimed_at, now()), failure_code=NULL,
-           claim_lease_until=now() + ($2 * interval '1 second')
-       WHERE id=$1 AND installation_id=$3
-         AND (
-           (state='completed' AND completed_at IS NOT NULL)
-           OR (state='ready' AND expires_at > now())
-           OR (state='failed' AND (expires_at > now() OR completed_at IS NOT NULL))
-           OR (state='restoring' AND claim_lease_until < now()
-               AND (expires_at > now() OR completed_at IS NOT NULL))
-         )
-       RETURNING * `,
-      [id, CLAIM_LEASE_SECONDS, installationId],
-    );
-    const claimed = result.rows[0];
+    const claimed = await claimMigrationLease(pool, {
+      id,
+      installationId,
+      leaseSeconds: CLAIM_LEASE_SECONDS,
+    });
     if (!claimed) return json({ error: "Migration is not ready to restore." }, 409);
     const downloadUrl = await getSignedUrl(
       s3,
@@ -317,29 +309,31 @@ async function route(request) {
       sha256: claimed.sha256,
       downloadUrl,
       leaseUntil: claimed.claim_lease_until,
+      claimToken: claimed.claim_token,
     });
   }
 
   if (action === "renew") {
-    const result = await pool.query(
-      `UPDATE omniroute_migrations
-       SET claim_lease_until=now() + ($2 * interval '1 second')
-       WHERE id=$1 AND installation_id=$3 AND state='restoring' AND claim_lease_until > now()
-       RETURNING claim_lease_until`,
-      [id, CLAIM_LEASE_SECONDS, installationId],
-    );
-    if (!result.rowCount) return json({ error: "Restore lease is not active." }, 409);
-    return json({ id, leaseUntil: result.rows[0].claim_lease_until });
+    const body = await request.json().catch(() => ({}));
+    const renewed = await renewMigrationLease(pool, {
+      id,
+      installationId,
+      claimToken: body?.claimToken,
+      leaseSeconds: CLAIM_LEASE_SECONDS,
+    });
+    if (!renewed) return json({ error: "Restore lease is not active or is owned by another worker." }, 409);
+    return json({ id, leaseUntil: renewed.claim_lease_until });
   }
 
   if (action === "complete") {
     if (migration.state === "completed") return json({ id, state: "completed" });
-    const result = await pool.query(
-      `UPDATE omniroute_migrations SET state='completed', completed_at=now(), claim_lease_until=NULL
-       WHERE id=$1 AND installation_id=$2 AND state='restoring' AND claim_lease_until > now() RETURNING id`,
-      [id, installationId],
-    );
-    return result.rowCount ? json({ id, state: "completed" }) : json({ error: "Restore lease is not active." }, 409);
+    const body = await request.json().catch(() => ({}));
+    const completed = await completeMigrationLease(pool, {
+      id,
+      installationId,
+      claimToken: body?.claimToken,
+    });
+    return completed ? json({ id, state: "completed" }) : json({ error: "Restore lease is not active or is owned by another worker." }, 409);
   }
 
   if (action === "fail") {
@@ -349,16 +343,16 @@ async function route(request) {
       "installed_file_mismatch", "interrupted_install",
     ]);
     const code = allowedCodes.has(body?.failureCode) ? body.failureCode : "restore_failed";
-    const result = await pool.query(
-      `UPDATE omniroute_migrations SET state='failed', failure_code=$2, claim_lease_until=NULL
-       WHERE id=$1 AND installation_id=$3 AND state='restoring' AND claim_lease_until > now()`,
-      [id, code, installationId],
-    );
-    if (!result.rowCount && migration.state !== "failed") {
-      return json({ error: "Restore lease is not active." }, 409);
+    const failed = await failMigrationLease(pool, {
+      id,
+      installationId,
+      claimToken: body?.claimToken,
+      failureCode: code,
+    });
+    if (!failed && migration.state !== "failed") {
+      return json({ error: "Restore lease is not active or is owned by another worker." }, 409);
     }
     return json({ id, state: "failed" });
-  }
 
   return json({ error: "Not found." }, 404);
 }
