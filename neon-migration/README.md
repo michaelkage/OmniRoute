@@ -18,6 +18,7 @@ The API exposes only one logical installation (`primary`). Do not reuse this key
    neon link
    neon env pull
    ```
+   During `neon link`, select the disposable test branch explicitly. Confirm the linked branch in `.neon` before running `neon config plan` or `neon deploy`; do not link the production branch for the first test.
 4. Add `OMNIROUTE_MIGRATION_SECRET` to the ignored local env file. Set `OMNIROUTE_MIGRATION_PORTAL_ORIGIN` to the exact GitHub Pages origin, without a path.
 5. Review `neon config plan`, then deploy the declared function and bucket with `neon deploy --env .env.local` (or the env file actually used by your Neon CLI).
 6. Apply the exact-origin CORS rule to the disposable branch bucket with `npm run configure-cors` after `neon env pull`; the script reads `.env.local` and allows only the configured Pages origin.
