@@ -308,6 +308,21 @@ function main() {
 
   const { vulnCount, bySeverity } = parseOsvJson(osvJson);
 
+  if (!QUIET) {
+    for (const result of osvJson.results) {
+      for (const pkg of result.packages || []) {
+        const packageName = pkg.package?.name || "unknown";
+        const version = pkg.package?.version || "unknown";
+        const ecosystem = pkg.package?.ecosystem || "unknown";
+        for (const vulnerability of pkg.vulnerabilities || []) {
+          process.stderr.write(
+            `[vuln-ratchet] finding ${ecosystem}:${packageName}@${version} ${vulnerability.id} severity=${extractSeverity(vulnerability)}\\n`
+          );
+        }
+      }
+    }
+  }
+
   // Emitir em formato KEY=VALUE para o coletor de métricas (collect-metrics.mjs)
   console.log(`vulnCount=${vulnCount}`);
 
