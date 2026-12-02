@@ -1,0 +1,13 @@
+{
+  "name": "@omniroute/neon-migration-api",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1120.0",
+    "@aws-sdk/s3-request-presigner": "^3.1120.0",
+    "pg": "^8.16.3"
+  }
+}
