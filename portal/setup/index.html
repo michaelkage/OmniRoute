@@ -51,6 +51,12 @@
         <button id="connectHostinger" type="button" class="secondary">Connect Hostinger</button>
         <p id="hostingerStatus" class="muted"></p>
       </div>
+      <div class="provider">
+        <h3>Local machine</h3>
+        <p class="muted">Enroll an outbound-only local runner. It opens no inbound ports and does not accept arbitrary shell commands.</p>
+        <button id="enrollLocal" type="button" class="secondary">Generate one-time enrollment code</button>
+        <div id="agentEnrollment" class="plan hidden"></div>
+      </div>
     </section>
     <section id="deploy" class="panel hidden">
       <div class="section-head"><div><p class="eyebrow">03 / PRESET</p><h2>Render + Neon</h2></div><span class="pill">Free Render plan</span></div>
