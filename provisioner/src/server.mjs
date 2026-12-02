@@ -186,7 +186,7 @@ async function route(req, res) {
       cookie("__Host-omni_csrf", "", { httpOnly: false, maxAge: 0 })
     ] });
   }
-  const resourceMatch = url.pathname.match(/^\/api\/connections\/(render|neon)\/resources$/);
+  const resourceMatch = url.pathname.match(/^\/api\/connections\/(render|neon|supabase|hostinger)\/resources$/);
   if (resourceMatch && req.method === "GET") {
     const connection = await connectionFor(session.user_id, resourceMatch[1]);
     return json(res, 200, { resources: await listProviderResources(connection.provider, connection.token) });
