@@ -21,7 +21,7 @@ function configuredLimit(value, fallback, ceiling) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, ceiling) : fallback;
 }
-const MAX_BYTES = configuredLimit(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 4 * 1024 ** 3, 4 * 1024 ** 3);
+const MAX_BYTES = configuredLimit(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 128 * 1024 ** 2, 128 * 1024 ** 2);
 const MAX_JSON_BYTES = configuredLimit(process.env.OMNIROUTE_MIGRATION_MAX_JSON_BYTES, 8 * 1024 ** 2, 8 * 1024 ** 2);
 
 function log(message) { console.log("[REMOTE-MIGRATION] " + message); }
@@ -56,7 +56,7 @@ function validateJsonEnvelope(filePath) {
   }
 }
 function validateSqlite(filePath) {
-  const integrity = spawnSync("sqlite3", [filePath, "PRAGMA integrity_check;"], { encoding: "utf8", timeout: 30_000 });
+  const integrity = spawnSync("sqlite3", [filePath, "PRAGMA integrity_check;"], { encoding: "utf8", timeout: 120_000 });
   if (integrity.error || integrity.status !== 0 || integrity.stdout.trim() !== "ok") {
     throw new Error("SQLite integrity check failed or sqlite3 is unavailable.");
   }
