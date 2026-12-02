@@ -60,6 +60,7 @@ jobs:
       - name: Test remote migration contracts and browser hashing
         run: |
           node --test tests/unit/remote-migration-*.test.mjs
+          node --experimental-strip-types --test tests/unit/legacy-json-backup.test.mjs
           node --test portal/*.test.mjs neon-migration/test/*.test.mjs
 
       - name: Test streamed database import and Neon persistence
