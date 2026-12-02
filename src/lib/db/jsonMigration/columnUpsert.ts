@@ -50,7 +50,7 @@ function toColumnValue(column: string, value: unknown): unknown {
   if (value === null) return null;
   if (column.endsWith("_json")) {
     if (typeof value === "string") return value;
-    return typeof value === "object" && !Array.isArray(value) ? JSON.stringify(value) : null;
+    return typeof value === "object" ? JSON.stringify(value) : null;
   }
   if (typeof value === "boolean") return value ? 1 : 0;
   if (typeof value === "object") return JSON.stringify(value);
