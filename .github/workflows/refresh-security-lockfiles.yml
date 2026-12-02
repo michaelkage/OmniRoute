@@ -1,0 +1,71 @@
+name: Refresh security dependency lockfiles
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/render-free-tier-runtime-memory]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "electron/package.json"
+      - "electron/package-lock.json"
+      - "@omniroute/opencode-plugin/package.json"
+      - "@omniroute/opencode-plugin/package-lock.json"
+      - "@omniroute/opencode-plugin-v2/package.json"
+      - "@omniroute/opencode-plugin-v2/package-lock.json"
+      - ".github/workflows/refresh-security-lockfiles.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-security-lockfiles
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Refresh root lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Refresh Electron lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix electron
+      - name: Refresh OpenCode plugin lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix @omniroute/opencode-plugin
+      - name: Refresh OpenCode plugin v2 lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix @omniroute/opencode-plugin-v2
+      - name: Verify no critical npm advisories remain
+        run: npm run audit:deps
+      - name: Validate lockfiles
+        run: |
+          set -euo pipefail
+          node scripts/check/check-lockfile.mjs
+          git diff --check
+      - name: Commit refreshed lockfiles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- package-lock.json electron/package-lock.json \
+            @omniroute/opencode-plugin/package-lock.json \
+            @omniroute/opencode-plugin-v2/package-lock.json; then
+            echo "Lockfiles already resolve to patched dependency versions."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json electron/package-lock.json \
+            @omniroute/opencode-plugin/package-lock.json \
+            @omniroute/opencode-plugin-v2/package-lock.json
+          git commit -m "fix(security): refresh patched dependency lockfiles"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
