@@ -11,6 +11,7 @@ const ORIGIN = process.env.ALLOWED_ORIGIN;
 const BASE_URL = process.env.PUBLIC_BASE_URL;
 const COOKIE_SECURE = process.env.NODE_ENV === "production";
 const COOKIE_SAMESITE = process.env.COOKIE_SAMESITE || "None";
+const APP_RETURN_PATH = process.env.APP_RETURN_PATH || "/setup/";
 const SESSION_TTL_HOURS = 24 * 7;
 const MAX_BODY_BYTES = 64 * 1024;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 10_000 });
@@ -133,7 +134,7 @@ async function finishGithub(req, res, url) {
     [sha256(sessionToken), user.rows[0].id, sha256(csrfToken), SESSION_TTL_HOURS],
   );
   await audit(user.rows[0].id, "auth.github.login", "user", user.rows[0].id);
-  redirect(res, new URL("/", ORIGIN).toString(), {
+  redirect(res, new URL(APP_RETURN_PATH, ORIGIN).toString(), {
     "Set-Cookie": [
       cookie("__Host-omni_session", sessionToken),
       cookie("__Host-omni_csrf", csrfToken, { httpOnly: false }),
@@ -177,6 +178,13 @@ async function route(req, res) {
     );
     await audit(session.user_id, "provider.connect", "provider_connection", saved.rows[0].id, { provider, resources: validated.resources });
     return json(res, 201, { connection: saved.rows[0], resources: validated.resources });
+  }
+  if (url.pathname === "/api/logout" && req.method === "POST") {
+    await pool.query("DELETE FROM cp_sessions WHERE token_hash=$1", [session.token_hash]);
+    return json(res, 200, { ok: true }, { "Set-Cookie": [
+      cookie("__Host-omni_session", "", { maxAge: 0 }),
+      cookie("__Host-omni_csrf", "", { httpOnly: false, maxAge: 0 })
+    ] });
   }
   const resourceMatch = url.pathname.match(/^\/api\/connections\/(render|neon)\/resources$/);
   if (resourceMatch && req.method === "GET") {
