@@ -202,6 +202,7 @@ async function route(request) {
       failureCode: migration.failure_code,
       sha256: migration.sha256,
       claimLeaseUntil: migration.claim_lease_until,
+      completedAt: migration.completed_at,
     });
   }
 
@@ -232,8 +233,12 @@ async function route(request) {
       `UPDATE omniroute_migrations
        SET state='restoring', claimed_at=COALESCE(claimed_at, now()), failure_code=NULL,
            claim_lease_until=now() + ($2 * interval '1 second')
-       WHERE id=$1 AND installation_id=$3 AND expires_at > now()
-         AND (state IN ('ready','failed') OR (state='restoring' AND claim_lease_until < now()))
+       WHERE id=$1 AND installation_id=$3
+         AND (
+           (state='completed' AND completed_at > now() - interval '30 days')
+           OR (state IN ('ready','failed') AND expires_at > now())
+           OR (state='restoring' AND expires_at > now() AND claim_lease_until < now())
+         )
        RETURNING * `,
       [id, CLAIM_LEASE_SECONDS, installationId],
     );
