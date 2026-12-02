@@ -8,7 +8,7 @@ import {
   getCallLogsTableMaxRows,
   getProxyLogsTableMaxRows,
 } from "@/lib/logEnv";
-import { getDbBackupMaxFiles, getDbBackupRetentionDays } from "@/lib/db/backup";
+import { getDbBackupMaxFiles, getDbBackupRetentionDays } from "@/lib/db/backupSettings";
 import { sanitizeErrorMessage } from "@omniroute/open-sse/utils/error";
 
 /**
