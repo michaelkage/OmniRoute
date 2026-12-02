@@ -58,9 +58,9 @@ The current portal and API are scoped to the exact configured Pages origin. Obje
 
 ## Render bootstrap and restore
 
-Remote restore is opt-in. It runs only when OMNIROUTE_REMOTE_MIGRATION_ID is configured. If DATA_DIR/storage.sqlite or DATA_DIR/db.json already exists, the wrapper skips restore and never overwrites it.
+Remote restore is opt-in. It runs only when OMNIROUTE_REMOTE_MIGRATION_ID is configured. If DATA_DIR/storage.sqlite or DATA_DIR/db.json already exists without a matching durable migration marker, the wrapper skips restore and never overwrites it. A matching marker lets the wrapper verify and resume the same interrupted migration without treating an unrelated local database as replaceable.
 
-Otherwise, the wrapper asks the API to claim the selected migration. The API atomically transitions a ready migration to restoring with a 15-minute lease and returns a short-lived presigned GET URL. Render streams the object to a mode-0600 temporary file, enforces the byte limit, verifies SHA-256, validates the file format, fsyncs it, and atomically installs it in DATA_DIR.
+Otherwise, the wrapper asks the API to claim the selected migration. The API atomically transitions a ready/failed migration, a completed migration still inside its 30-day retention window, or an expired restore lease to restoring with a 15-minute lease and returns a one-hour presigned GET URL. Render streams the object to a mode-0600 temporary file, enforces the byte limit, verifies SHA-256, validates the file format, fsyncs it, and atomically installs it in DATA_DIR.
 
 The wrapper then starts the existing standalone OmniRoute runtime and waits for /api/health/ping to prove the database responds before marking the migration completed. A failed download or unhealthy startup records a safe failure code. Failed migrations can be claimed again; expired restore leases can be reclaimed. Neon snapshots remain the fallback for boots without an existing local SQLite or JSON database. A staged JSON file or an explicitly selected remote migration takes precedence over snapshot restore; normal snapshot creation continues after the imported database is ready.
 
@@ -84,18 +84,18 @@ The installation_id is currently the fixed value primary. The table has a unique
 - Make finalize idempotent and restore claims lease-protected.
 - Never overwrite an existing local database.
 - Keep the original object available after failed restore.
-- Add scheduled expiry cleanup and explicit completed-object retention before production rollout.
+- Run the scheduled expiry cleanup and confirm object retention behavior on a disposable branch.
 - Verify the bucket's browser CORS behavior on a disposable branch before enabling GitHub Pages.
 
 ## Delivery sequence
 
-1. Migration API, Postgres metadata schema, single-owner secret guard, and presigned URLs.
-2. GitHub Pages portal with incremental SHA-256 and direct object upload.
-3. Render startup bootstrap with SQLite/JSON format dispatch, checksum validation, and no-overwrite behavior.
-4. Tests for format validation, checksum behavior, interrupted upload, duplicate finalize, concurrent claims, stale leases, invalid SQLite/JSON, and no-overwrite behavior.
-5. Disposable Neon branch + Render end-to-end test, including memory measurements and restore recovery.
+1. Implemented: migration API, Postgres metadata schema, single-owner secret guard, and presigned URLs.
+2. Implemented: GitHub Pages portal with incremental SHA-256 and direct object upload.
+3. Implemented: Render startup bootstrap with SQLite/JSON format dispatch, checksum validation, and no-overwrite behavior.
+4. Implemented: unit coverage for format/secret contracts, browser hashing, Neon config parsing, atomic installation, and recovery markers. End-to-end concurrency, malformed-file, and storage cleanup tests remain part of the disposable-branch gate.
+5. Remaining: disposable Neon branch + Render end-to-end test, including memory measurements and restore recovery.
 6. Production configuration only after the preceding gates pass.
-7. Add Neon Auth and Supabase Auth adapters later, as a separate milestone.
+7. Neon Auth and Supabase Auth adapters remain deferred to a separate milestone.
 
 ## Non-goals
 
