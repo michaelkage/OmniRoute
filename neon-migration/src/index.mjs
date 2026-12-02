@@ -153,7 +153,7 @@ async function route(request) {
     }, 201);
   }
 
-  const match = path.match(/^\/v1\/migrations\/([0-9a-f-]{36})(?:\/(finalize|status|claim|complete|fail))?$/i);
+  const match = path.match(/^\/v1\/migrations\/([0-9a-f-]{36})(?:\/(finalize|status|claim|renew|complete|fail))?$/i);
   if (!match) return json({ error: "Not found." }, 404);
   const [, id, action] = match;
   if (!validId(id)) return json({ error: "Not found." }, 404);
@@ -221,6 +221,18 @@ async function route(request) {
       downloadUrl,
       leaseUntil: claimed.claim_lease_until,
     });
+  }
+
+  if (action === "renew") {
+    const result = await pool.query(
+      `UPDATE omniroute_migrations
+       SET claim_lease_until=now() + ($2 * interval '1 second')
+       WHERE id=$1 AND installation_id=$3 AND state='restoring' AND claim_lease_until > now()
+       RETURNING claim_lease_until`,
+      [id, CLAIM_LEASE_SECONDS, installationId],
+    );
+    if (!result.rowCount) return json({ error: "Restore lease is not active." }, 409);
+    return json({ id, leaseUntil: result.rows[0].claim_lease_until });
   }
 
   if (action === "complete") {
