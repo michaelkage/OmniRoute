@@ -1,5 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { Pool } from "pg";
+import { attachDatabasePool } from "@neon/functions";
 import {
   S3Client,
   PutObjectCommand,
@@ -18,6 +19,7 @@ const URL_TTL_SECONDS = 3600;
 const CLAIM_LEASE_SECONDS = 900;
 const MIGRATION_PREFIX = "omniroute/migrations/";
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3, idleTimeoutMillis: 10_000 });
+attachDatabasePool(pool);
 const s3 = new S3Client({
   region: process.env.AWS_REGION || "us-east-2",
   endpoint: process.env.AWS_ENDPOINT_URL_S3,
