@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateProviderToken, listProviderResources } from "../src/providers.mjs";
+import { validateProviderToken, listProviderResources, createRenderService } from "../src/providers.mjs";
 
 test("provider adapters reject unsupported providers before network access", async () => {
   await assert.rejects(validateProviderToken("unknown-provider", "not-a-real-token"), /Unsupported provider/);
@@ -60,5 +60,27 @@ test("Hostinger token discovery is read-only and lists existing VPS instances", 
     assert.deepEqual(result, { accountLabel: "Hostinger account", resources: 1 });
     const resources = await listProviderResources("hostinger", "hostinger-token-long");
     assert.deepEqual(resources, [{ id: "42", name: "omni-vps", ipAddress: "203.0.113.10", state: "running" }]);
+  } finally { globalThis.fetch = original; }
+});
+
+test("Render service provisioning sends Docker settings in the service request envelope", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url.toString(), "https://api.render.com/v1/services");
+    const body = JSON.parse(options.body);
+    assert.equal(body.type, "web_service");
+    assert.equal(body.dockerfilePath, "./Dockerfile.render");
+    assert.equal(body.dockerContext, ".");
+    assert.equal(body.serviceDetails.runtime, "docker");
+    assert.equal(body.serviceDetails.healthCheckPath, "/api/health");
+    assert.equal("dockerfilePath" in body.serviceDetails, false);
+    return Response.json({ service: { id: "srv-test" }, deployId: "dep-test" }, { status: 201 });
+  };
+  try {
+    const result = await createRenderService("render-token-long", {
+      name: "omniroute-test", ownerId: "tea-test", repo: "https://github.com/michaelkage/OmniRoute",
+      branch: "feature/render-free-deployment", region: "oregon", plan: "free", env: { NODE_ENV: "production" }
+    });
+    assert.equal(result.service.id, "srv-test");
   } finally { globalThis.fetch = original; }
 });
