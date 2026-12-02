@@ -18,7 +18,7 @@ Status: implementation in progress. Authentication-provider integration is expli
 
 ## Architecture decision
 
-Use a static GitHub Pages portal, a Neon Function migration API, the existing private Neon Object Storage bucket uploads, and an opt-in Render bootstrap wrapper.
+Use a static GitHub Pages portal, a Neon Function migration API, a dedicated private Neon Object Storage bucket named `omniroute-migrations`, and an opt-in Render bootstrap wrapper. The existing `uploads` bucket and its CORS policy remain untouched.
 
 The API is the only component allowed to create migration records and mint presigned URLs. The portal uploads directly to the exact object using a one-hour presigned PUT URL. Render claims a ready migration and downloads it using a one-hour presigned GET URL. Neither the portal nor Render receives long-lived S3 credentials.
 
