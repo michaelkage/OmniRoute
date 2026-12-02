@@ -233,11 +233,18 @@ async function route(request) {
         head.Metadata?.migrationid !== id) {
       return json({ error: "Uploaded object does not match the declared size and checksum metadata." }, 422);
     }
-    await pool.query(
-      "UPDATE omniroute_migrations SET state='ready', uploaded_at=now() WHERE id=$1 AND state='created'",
-      [id],
+    const finalized = await pool.query(
+      `UPDATE omniroute_migrations SET state='ready', uploaded_at=now()
+       WHERE id=$1 AND installation_id=$2 AND state='created' AND expires_at > now()
+       RETURNING id`,
+      [id, installationId],
     );
-    return json({ id, state: "ready" });
+    if (finalized.rowCount) return json({ id, state: "ready" });
+    const latest = await findMigration(id, installationId);
+    if (latest && ["ready", "restoring", "completed"].includes(latest.state)) {
+      return json({ id, state: latest.state });
+    }
+    return json({ error: "Migration expired or changed state during finalization." }, 409);
   }
 
   if (action === "claim") {
