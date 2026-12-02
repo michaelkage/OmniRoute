@@ -4,7 +4,7 @@ This is a dedicated Neon Function control plane. It stores migration metadata in
 
 ## Security model
 
-The first release is intentionally single-owner. Generate one random secret with at least 32 random bytes (`openssl rand -hex 32`) and configure the same value as `OMNIROUTE_MIGRATION_SECRET` in the Neon Function and Render. The browser portal asks for this key at runtime; it is never embedded in GitHub Pages, local storage, or a URL.
+The first release is intentionally single-owner. Generate one random secret with at least 32 random bytes using `openssl rand -hex 32` and configure the same value as `OMNIROUTE_MIGRATION_SECRET` in the Neon Function and Render. The browser portal asks for this key at runtime; it is never embedded in GitHub Pages, local storage, or a URL.
 
 The API exposes only one logical installation (`primary`). Do not reuse this key for another OmniRoute installation. Provider sign-in and multi-account ownership are explicitly out of scope for this release.
 
@@ -33,7 +33,7 @@ Never commit the env file or paste the secret into an issue, pull request, or de
 - `POST /v1/migrations/:id/complete`: mark successful restore after OmniRoute's database health endpoint responds.
 - `POST /v1/migrations/:id/fail`: record a safe failure code.
 
-SQLite and legacy OmniRoute JSON exports are separate formats. Render verifies the downloaded byte count and SHA-256 before installing either format. SQLite integrity and required tables are checked with sqlite3. JSON is staged as `db.json`, which the existing startup migration converts into SQLite.
+SQLite uploads are capped at 4 GiB. JSON imports are capped at 32 MiB because the existing legacy JSON-to-SQLite importer parses the complete JSON document in memory, and Render Free has a 512 MiB container limit. Use SQLite for larger databases. SQLite and legacy OmniRoute JSON exports are separate formats. Render verifies the downloaded byte count and SHA-256 before installing either format. SQLite integrity and required tables are checked with sqlite3. JSON is staged as `db.json`, which the existing startup migration converts into SQLite.
 
 ## Important rollout gates
 
