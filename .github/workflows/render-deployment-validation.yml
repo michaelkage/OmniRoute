@@ -8,10 +8,13 @@ on:
     paths:
       - "src/app/api/db-backups/import/**"
       - "src/lib/neonPersistence.ts"
+      - "src/lib/db/core.ts"
+      - "src/lib/db/legacyJsonBackup.ts"
       - "scripts/neon/**"
       - "neon-migration/**"
       - "portal/**"
       - "tests/unit/remote-migration-*.test.mjs"
+      - "tests/unit/legacy-json-backup.test.mjs"
       - "tests/unit/db-import-*.test.ts"
       - "tests/unit/neon-persistence.test.mjs"
       - "render.yaml"
