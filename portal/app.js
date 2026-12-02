@@ -28,7 +28,12 @@ function apiBase() {
   const value = apiInput.value.trim();
   if (!value) throw new Error("Enter the Neon migration API URL.");
   const url = new URL(value);
-  if (url.protocol !== "https:") throw new Error("The migration API must use HTTPS.");
+  if (url.protocol !== "https:" || url.port || url.username || url.password || url.search || url.hash) {
+    throw new Error("Use the HTTPS Neon Function invocation URL without credentials, a port, query, or fragment.");
+  }
+  if (!/^[a-z0-9-]+\.compute\.[a-z0-9-]+\.aws\.neon\.tech$/i.test(url.hostname) || (url.pathname !== "/" && url.pathname !== "")) {
+    throw new Error("The migration API must be a Neon Function invocation URL.");
+  }
   return url.toString().replace(/\/$/, "");
 }
 function authHeaders(extra = {}) {
