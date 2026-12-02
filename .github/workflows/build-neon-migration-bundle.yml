@@ -66,7 +66,7 @@ jobs:
             --form "runtime=nodejs24" \
             "${deployment_url}"
           function_url="https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}/branches/${NEON_BRANCH_ID}/functions/omnimigrate"
-          for attempt in $(seq 1 40); do
+          for attempt in $(seq 1 160); do
             response="$(curl --fail-with-body --silent --show-error \
               --header "Authorization: Bearer ${NEON_API_KEY}" "${function_url}")"
             status="$(printf '%s' "${response}" | jq -r '.current_deployment.status // .active_deployment.status // empty')"
