@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
 import {
@@ -8,7 +8,7 @@ import {
   GetObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { parsePositiveInteger, validFormat, validDigest, validId } from "./contracts.mjs";
+import { parsePositiveInteger, validFormat, validDigest, validId, matchesBearerSecret } from "./contracts.mjs";
 
 const SECRET = process.env.OMNIROUTE_MIGRATION_SECRET;
 const PORTAL_ORIGIN = process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN;
@@ -37,16 +37,10 @@ function json(data, status = 200, headers = {}) {
     headers: { "Cache-Control": "no-store", ...headers },
   });
 }
-function sha256(value) {
-  return createHash("sha256").update(value).digest("hex");
-}
 function authorized(request) {
   const header = request.headers.get("authorization") || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!SECRET || token.length < 32 || token.length > 512) return false;
-  const expected = Buffer.from(sha256(SECRET), "hex");
-  const supplied = Buffer.from(sha256(token), "hex");
-  return expected.length === supplied.length && timingSafeEqual(expected, supplied);
+  return matchesBearerSecret(token, SECRET);
 }
 function corsHeaders(request) {
   const origin = request.headers.get("origin");
