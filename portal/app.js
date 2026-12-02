@@ -31,7 +31,7 @@ function apiBase() {
 }
 function authHeaders(extra = {}) {
   const secret = secretInput.value;
-  if (!secret || secret.length < 32) throw new Error("Enter the private migration key.");
+  if (!/^[a-f0-9]{64}$/i.test(secret)) throw new Error("Enter the 64-character hexadecimal key generated with openssl rand -hex 32.");
   return { Authorization: `Bearer ${secret}`, ...extra };
 }
 function requestJson(url, options) {
