@@ -31,7 +31,7 @@ function apiBase() {
   if (url.protocol !== "https:" || url.port || url.username || url.password || url.search || url.hash) {
     throw new Error("Use the HTTPS Neon Function invocation URL without credentials, a port, query, or fragment.");
   }
-  if (!/^[a-z0-9-]+\.compute\.[a-z0-9-]+\.aws\.neon\.tech$/i.test(url.hostname) || (url.pathname !== "/" && url.pathname !== "")) {
+  if (!/^[a-z0-9-]+\.compute\.[a-z0-9-]+\.(?:us-east-2|us-east-1|eu-central-1|ap-southeast-1)\.aws\.neon\.tech$/i.test(url.hostname) || (url.pathname !== "/" && url.pathname !== "")) {
     throw new Error("The migration API must be a Neon Function invocation URL.");
   }
   return url.toString().replace(/\/$/, "");
@@ -72,7 +72,7 @@ async function startUpload() {
     if (!selectedFile) throw new Error("Choose a database export first.");
     const isJson = selectedFile.name.toLowerCase().endsWith(".json");
     if (selectedFile.size < (isJson ? 2 : 4096)) throw new Error("The selected file is too small to be a valid database export.");
-    if (isJson && selectedFile.size > 32 * 1024 ** 2) throw new Error("JSON imports are limited to 32 MiB on the Render Free memory profile. Use a SQLite export for larger databases.");
+    if (isJson && selectedFile.size > 8 * 1024 ** 2) throw new Error("JSON imports are limited to 8 MiB on the Render Free memory profile. Use a SQLite export for larger databases.");
     if (selectedFile.size > 4 * 1024 ** 3) throw new Error("Maximum supported SQLite upload size is 4 GiB.");
     const base = apiBase();
     setStatus("Calculating SHA-256 without buffering the full file…");
