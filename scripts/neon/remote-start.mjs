@@ -100,7 +100,8 @@ async function downloadAndInstall(claim) {
     }
     const fd = fs.openSync(tempPath, "r");
     try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-    fs.renameSync(tempPath, target);
+    fs.linkSync(tempPath, target);
+    fs.unlinkSync(tempPath);
     try {
       const dirFd = fs.openSync(DATA_DIR, "r");
       try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
