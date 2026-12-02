@@ -28,6 +28,9 @@ jobs:
       - name: Install Function dependencies and bundler
         working-directory: neon-migration
         run: npm install --no-audit --no-fund
+      - name: Test migration contracts and restore lease ownership
+        working-directory: neon-migration
+        run: npm test
       - name: Bundle Function dependencies
         working-directory: neon-migration
         run: |
