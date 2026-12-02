@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parsePositiveInteger, validFormat, validDigest, validId } from "../../neon-migration/src/contracts.mjs";
+import { parsePositiveInteger, validFormat, validDigest, validId, matchesBearerSecret } from "../../neon-migration/src/contracts.mjs";
 
 test("accepts supported SQLite formats", () => {
   for (const name of ["backup.db", "backup.sqlite", "backup.sqlite3"]) assert.equal(validFormat(name), "sqlite");
@@ -25,4 +25,13 @@ test("bounds positive integer settings", () => {
   assert.equal(parsePositiveInteger("0", 9), 9);
   assert.equal(parsePositiveInteger("-1", 9), 9);
   assert.equal(parsePositiveInteger("invalid", 9), 9);
+});
+
+test("accepts only the configured high-entropy single-owner bearer secret", () => {
+  const secret = "a".repeat(64);
+  assert.equal(matchesBearerSecret(secret, secret), true);
+  assert.equal(matchesBearerSecret("b".repeat(64), secret), false);
+  assert.equal(matchesBearerSecret("short", secret), false);
+  assert.equal(matchesBearerSecret(secret, "short"), false);
+  assert.equal(matchesBearerSecret(null, secret), false);
 });
