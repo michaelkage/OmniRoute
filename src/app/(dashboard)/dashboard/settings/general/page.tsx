@@ -6,7 +6,7 @@ import { PageHeader } from "@omniroute/ui-kit/page-header";
 
 const StoragePanelLoading = () => (
   <div
-    className="rounded-lg border border-border/60 p-6 text-sm text-muted-foreground"
+    className="rounded-lg border border-border/60 p-6 text-sm text-text-muted"
     role="status"
     aria-live="polite"
   >
