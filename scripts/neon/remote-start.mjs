@@ -14,7 +14,7 @@ const JSON_PATH = path.join(DATA_DIR, "db.json");
 const API = process.env.OMNIROUTE_MIGRATION_API_URL?.replace(/\/$/, "");
 const SECRET = process.env.OMNIROUTE_MIGRATION_SECRET;
 const MIGRATION_ID = process.env.OMNIROUTE_REMOTE_MIGRATION_ID;
-const PORT = Number(process.env.PORT || 10000);
+const PORT = Number(process.env.PORT || process.env.OMNIROUTE_PORT || 20128);
 const HEALTH_URL = `http://127.0.0.1:${PORT}/api/health/ping`;
 const MAX_BYTES = Number(process.env.OMNIROUTE_MIGRATION_MAX_BYTES || 4 * 1024 ** 3);
 
@@ -31,7 +31,7 @@ async function apiRequest(pathname, options = {}) {
 }
 function validateJson(filePath) {
   const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
-  for (const key of ["providerConnections", "providerNodes", "apiKeys"]) {
+  for (const key of ["providerConnections", "providerNodes", "apiKeys", "combos"]) {
     if (parsed[key] !== undefined && !Array.isArray(parsed[key])) {
       throw new Error(`JSON export field ${key} must be an array.`);
     }
@@ -123,7 +123,7 @@ async function waitForDatabaseHealth(child) {
 
 async function main() {
   const hasLocalDb = fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH);
-  let claimedId = null;
+  let claimedId = null;\n  let claimFormatForHealth = null;
   if (MIGRATION_ID && hasLocalDb) {
     try {
       const state = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
