@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { validateProviderToken, listProviderResources } from "../src/providers.mjs";
 
 test("provider adapters reject unsupported providers before network access", async () => {
-  await assert.rejects(validateProviderToken("hostinger", "not-a-real-token"), /Unsupported provider/);
+  await assert.rejects(validateProviderToken("unknown-provider", "not-a-real-token"), /Unsupported provider/);
 });
 
 test("provider adapters reject malformed token values", async () => {
