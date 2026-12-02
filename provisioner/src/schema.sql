@@ -75,3 +75,6 @@ CREATE TABLE IF NOT EXISTS cp_deployment_plans (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS cp_deployment_plans_expiry_idx ON cp_deployment_plans(expires_at);
+
+ALTER TABLE cp_deployments ADD COLUMN IF NOT EXISTS initial_password_envelope jsonb;
+ALTER TABLE cp_deployments ADD COLUMN IF NOT EXISTS initial_password_revealed_at timestamptz;
