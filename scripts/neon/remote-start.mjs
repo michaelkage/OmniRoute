@@ -86,7 +86,7 @@ async function downloadAndInstall(claim) {
 
   const tempPath = path.join(DATA_DIR, `.remote-migration-${claim.id}.tmp`);
   fs.rmSync(tempPath, { force: true });
-  const response = await fetch(claim.downloadUrl, { redirect: "error" });
+  const response = await fetch(claim.downloadUrl, { redirect: "error", signal: AbortSignal.timeout(10 * 60_000) });
   if (!response.ok || !response.body) throw new Error(`Could not download migration object (HTTP ${response.status}).`);
   const hash = createHash("sha256");
   let bytes = 0;
