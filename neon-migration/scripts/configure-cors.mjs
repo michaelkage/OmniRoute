@@ -5,7 +5,7 @@ import { S3Client, PutBucketCorsCommand } from "@aws-sdk/client-s3";
 dotenv.config({ path: process.env.OMNIROUTE_ENV_FILE || (fs.existsSync(".env") ? ".env" : ".env.local") });
 
 const origin = process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN;
-const bucket = process.env.OMNIROUTE_MIGRATION_BUCKET || "uploads";
+const bucket = process.env.OMNIROUTE_MIGRATION_BUCKET || "omniroute-migrations";
 const endpoint = process.env.AWS_ENDPOINT_URL_S3;
 const region = process.env.AWS_REGION || "us-east-2";
 const accessKeyId = process.env.AWS_ACCESS_KEY_ID;
