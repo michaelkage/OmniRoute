@@ -262,8 +262,12 @@ async function runClaimedMigration(claim, alreadyInstalled = false) {
 async function acquireExistingMigrationLease(id, status) {
   if (status.state === "restoring" && status.claimLeaseUntil &&
       new Date(status.claimLeaseUntil).getTime() > Date.now()) {
-    await apiRequest(`/v1/migrations/${id}/renew`, { method: "POST" });
-    return { ...status, id };
+    try {
+      await apiRequest(`/v1/migrations/${id}/renew`, { method: "POST" });
+      return { ...status, id };
+    } catch {
+      // The lease may have expired between status and renew; reclaim below.
+    }
   }
   return apiRequest(`/v1/migrations/${id}/claim`, { method: "POST" });
 }
@@ -294,7 +298,14 @@ async function main() {
       }
     }
   } else if (MIGRATION_ID && !hasLocalDb) {
-    if (markerExists) fs.rmSync(migrationMarkerPath(MIGRATION_ID), { force: true });
+    if (markerExists) {
+      await apiRequest(`/v1/migrations/${MIGRATION_ID}/fail`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ failureCode: "interrupted_install" }),
+      }).catch(() => {});
+      fs.rmSync(migrationMarkerPath(MIGRATION_ID), { force: true });
+    }
     const claim = await apiRequest(`/v1/migrations/${MIGRATION_ID}/claim`, { method: "POST" });
     await runClaimedMigration(claim, false);
     return;
