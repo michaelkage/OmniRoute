@@ -116,6 +116,25 @@ function startServer() {
   }
   return child;
 }
+function startLeaseHeartbeat(migrationId) {
+  let lastError = null;
+  const timer = setInterval(async () => {
+    try {
+      await apiRequest(`/v1/migrations/${migrationId}/renew`, { method: "POST" });
+      lastError = null;
+    } catch (error) {
+      lastError = error;
+      log(`Restore lease renewal failed: ${error.message}`);
+    }
+  }, 60_000);
+  timer.unref?.();
+  return {
+    assertHealthy() {
+      if (lastError) throw new Error(`Restore lease could not be renewed: ${lastError.message}`);
+    },
+    stop() { clearInterval(timer); },
+  };
+}
 async function waitForDatabaseHealth(child) {
   const deadline = Date.now() + 5 * 60_000;
   while (Date.now() < deadline) {
@@ -149,8 +168,14 @@ async function main() {
     const claim = await apiRequest(`/v1/migrations/${MIGRATION_ID}/claim`, { method: "POST" });
     claimedId = claim.id;
     claimFormatForHealth = claim.format;
+    const lease = startLeaseHeartbeat(claimedId);
     try {
       await downloadAndInstall(claim);
+      lease.assertHealthy();
+      const child = startServer();
+  const exitCode = await new Promise((resolve) => child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0))));
+  process.exitCode = exitCode;
+      return;
     } catch (error) {
       await apiRequest(`/v1/migrations/${claimedId}/fail`, {
         method: "POST",
@@ -158,6 +183,8 @@ async function main() {
         body: JSON.stringify({ failureCode: "download_or_validation_failed" }),
       }).catch(() => {});
       throw error;
+    } finally {
+      lease.stop();
     }
   } else if (API || SECRET) {
     log("Migration settings are incomplete or no migration ID was selected; normal startup continues.");
