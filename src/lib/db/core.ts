@@ -41,7 +41,6 @@ import {
   type CallLogArtifact,
 } from "../usage/callLogArtifacts";
 import { migrateLegacyEncryptedString } from "./encryption";
-import { serializeJsonField } from "./providers/columns";
 import { validateLegacyJsonBackup } from "./legacyJsonBackup";
 import { getApiKeyImportColumns, importApiKeyRecord } from "./jsonMigration/apiKeysImport";
 import { importProviderConnectionRecord } from "./jsonMigration/connectionsImport";
