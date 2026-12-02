@@ -35,16 +35,24 @@ local checkout, shell session, or hand-written environment configuration is requ
 - Docker build from the repository's production Dockerfile.
 - `/api/health` health checks.
 - Production host binding and the writable SQLite data directory.
-- Conservative memory/concurrency settings for the Render Free 512 MiB instance.
+- A 192 MiB Node.js heap target and four concurrent upstream connections to leave
+  cgroup headroom for native SQLite, Next.js runtime allocations and child processes.
+- Eager model-catalog cache warmup disabled on the Free profile. Background schedulers,
+  credential refresh, memory backends and backup scheduling remain enabled.
 - Neon snapshot persistence, a 10-minute snapshot interval, and three retained snapshots.
+- A 64 MiB SQLite snapshot ceiling and a 64 MiB helper V8 heap target.
 - Generated JWT, API-key and initial dashboard-password secrets.
 - A manual `DATABASE_URL` prompt so each deployment uses its own Neon database.
 
 The Neon snapshot helper streams SQLite dumps, compression, Base64 transfer, restore
 decoding and SQLite reconstruction. It avoids loading the complete database or SQL dump
-into Node.js memory. The configured snapshot database-file ceiling is 64 MiB; databases
-larger than that are refused rather than risking an out-of-memory restart. Cold restore also
-caps expanded SQL staging at 256 MiB on disk, then streams that file into SQLite.
+into Node.js memory. Cold restore also caps expanded SQL staging at 256 MiB on disk, then
+streams that file into SQLite.
+
+The 192 MiB heap target is not a hard container-memory limit. Native modules, Next.js,
+buffers and helper processes use memory outside the V8 heap. Keep concurrency conservative
+and inspect Render memory metrics during real imports and snapshots. Do not increase the
+heap or snapshot ceiling merely to silence a failed operation.
 
 ## Verify the deployment
 
@@ -54,6 +62,8 @@ caps expanded SQL staging at 256 MiB on disk, then streams that file into SQLite
   first successful snapshot, `[NEON] snapshot saved`.
 - Complete the dashboard's first-login password change.
 - Add at least one provider and verify a test request before importing production data.
+- Observe memory during normal traffic, snapshot creation and cold restore. A successful
+  liveness probe alone does not prove database readiness or persistence.
 
 A configured `DATABASE_URL` is not proof that snapshots are working. Check for the
 successful snapshot log entry.
@@ -77,6 +87,8 @@ changes.
 | Neon snapshot fails | Check the Neon URL, database permissions, and `psql`/SQLite helper logs |
 | Snapshot refuses the database size | The current safety ceiling is 64 MiB; do not raise it without validating cold-start restore memory |
 | Service loses data after restart | Confirm Neon snapshots are succeeding; the Render Free filesystem is not durable |
+| Service reaches its memory limit | Keep the 192 MiB heap target and four-connection cap; inspect memory during snapshots before changing either |
+| Model catalog first request is slower after boot | The Free profile skips eager catalog warmup; the cache is populated by normal requests |
 
 ## Other hosting
 

@@ -16,10 +16,15 @@ services:
         value: /tmp/omniroute-data
       - key: REQUIRE_API_KEY
         value: "true"
+      # Keep the V8 heap bounded below the 512 MiB cgroup limit. The remaining
+      # budget is needed for native SQLite, Next.js, buffers and helper processes.
       - key: OMNIROUTE_MEMORY_MB
-        value: "256"
+        value: "192"
       - key: OMNI_MAX_CONCURRENT_CONNECTIONS
-        value: "8"
+        value: "4"
+      # Avoid eager catalog construction on the 512 MiB Free instance.
+      - key: OMNIROUTE_DISABLE_STARTUP_MODEL_CATALOG_WARMUP
+        value: "1"
       - key: OMNIROUTE_NEON_PERSISTENCE
         value: "1"
       - key: OMNIROUTE_NEON_SNAPSHOT_INTERVAL_MS
