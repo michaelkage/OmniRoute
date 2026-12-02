@@ -69,6 +69,7 @@ jobs:
         run: |
           node --check scripts/neon/persistence.mjs
           node --check scripts/neon/remote-start.mjs
+          node --check scripts/neon/ops-logger.mjs
           node --check scripts/neon/remote-files.mjs
           node --check neon-migration/src/index.mjs
           node --check scripts/neon/migration-e2e-upload.mjs
@@ -80,7 +81,7 @@ jobs:
 
       - name: Test remote migration contracts and browser hashing
         run: |
-          node --test tests/unit/remote-migration-*.test.mjs
+          node --test tests/unit/remote-migration-*.test.mjs tests/unit/neon-ops-logger.test.mjs
           node --experimental-strip-types --test tests/unit/legacy-json-backup.test.mjs
           node --import tsx/esm --import ./open-sse/utils/setupPolyfill.ts --import ./tests/_setup/isolateDataDir.ts --test --test-force-exit --test-concurrency=1 tests/unit/json-import-roundtrip-key-state.test.ts tests/unit/json-import-usage-history-billing-columns.test.ts tests/unit/json-migration-combos.test.ts tests/unit/settings-json-import-key-state-ghsa-p42h.test.ts tests/unit/codex-session-json-import-6636.test.ts
           node --test portal/*.test.mjs neon-migration/test/*.test.mjs
