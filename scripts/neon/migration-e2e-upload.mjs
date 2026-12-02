@@ -166,7 +166,7 @@ async function main() {
   const purged = await request(`/v1/admin/migrations/${purge.id}/purge`, { method: "POST" });
   assert(purged.response.ok, `Explicit purge failed: HTTP ${purged.response.status}`);
 
-  process.stdout.write(JSON.stringify({
+  const result = {
     sqliteMigrationId: sqliteResult.id,
     jsonMigrationId: jsonResult.id,
     checksumMismatchRejected: true,
@@ -176,6 +176,23 @@ async function main() {
     purgedMigrationId: purge.id,
     checksumMismatchMigrationId: checksumId,
     interruptedMigrationId: interrupted.id,
-  }) + "\n");
+  };
+  process.stdout.write(JSON.stringify(result) + "\n");
+  return result;
 }
-main().catch((error) => { process.stderr.write(`[migration-e2e] ${error.message}\n`); process.exitCode = 1; });
+main().then((result) => {
+  if (process.env.E2E_KEEP_ALIVE !== "1") return;
+  const server = http.createServer((req, res) => {
+    if (req.url === "/healthz") {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ ok: true, result }));
+    } else {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  server.listen(Number(process.env.PORT || 10000), "0.0.0.0");
+}).catch((error) => {
+  process.stderr.write(`[migration-e2e] ${error.message}\\n`);
+  process.exitCode = 1;
+});
