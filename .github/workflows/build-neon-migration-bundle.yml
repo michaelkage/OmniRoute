@@ -13,6 +13,11 @@ on:
         required: false
         type: boolean
         default: false
+      configure_disposable_cors:
+        description: "Configure and verify the disposable migration bucket CORS policy"
+        required: false
+        type: boolean
+        default: false
   pull_request:
     branches: [feat/remote-database-migration, fix/neon-migration-cors-isolation]
     paths:
@@ -39,6 +44,21 @@ jobs:
       - name: Install Function dependencies and bundler
         working-directory: neon-migration
         run: npm install --no-audit --no-fund
+      - name: Configure disposable migration bucket CORS
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.configure_disposable_cors }}
+        working-directory: neon-migration
+        env:
+          AWS_ENDPOINT_URL_S3: https://br-muddy-meadow-be995guo.storage.c-9.us-east-2.aws.neon.tech
+          AWS_ACCESS_KEY_ID: ${{ secrets.NEON_STORAGE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.NEON_STORAGE_SECRET_ACCESS_KEY }}
+          OMNIROUTE_MIGRATION_PORTAL_ORIGIN: https://michaelkage.github.io
+        run: |
+          set -euo pipefail
+          if [ -z "${AWS_ACCESS_KEY_ID}" ] || [ -z "${AWS_SECRET_ACCESS_KEY}" ]; then
+            echo "::error::Set NEON_STORAGE_ACCESS_KEY_ID and NEON_STORAGE_SECRET_ACCESS_KEY repository secrets before configuring CORS."
+            exit 1
+          fi
+          npm run configure-cors
       - name: Bundle Function dependencies
         working-directory: neon-migration
         run: |
