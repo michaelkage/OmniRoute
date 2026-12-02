@@ -114,7 +114,7 @@ async function reclaim(id) {
 }
 
 async function main() {
-  if (process.argv[2] === "--reclaim") return reclaim(process.argv[3]);
+  if (process.env.OMNIROUTE_E2E_RECLAIM_ID) return reclaim(process.env.OMNIROUTE_E2E_RECLAIM_ID);\n  if (process.argv[2] === "--reclaim") return reclaim(process.argv[3]);
   const sqlite = await createRealSqlite();
   const sqliteResult = await uploadAndFinalize("omniroute-e2e.sqlite", sqlite);
   assert(sqliteResult.finalizeStatus === 200 && sqliteResult.finalized.state === "ready", "SQLite upload did not finalize.");
@@ -163,6 +163,12 @@ async function main() {
   assert(firstClaim.response.ok, "Could not acquire initial lease for recovery test.");
 
   const purge = await uploadAndFinalize("omniroute-explicit-purge.sqlite", sqlite);
+  const purgeClaim = await request(`/v1/migrations/${purge.id}/claim`, { method: "POST" });
+  assert(purgeClaim.response.ok, "Could not claim migration for explicit purge test.");
+  await request(`/v1/migrations/${purge.id}/fail`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ failureCode: "interrupted_install" }),
+  });
   const purged = await request(`/v1/admin/migrations/${purge.id}/purge`, { method: "POST" });
   assert(purged.response.ok, `Explicit purge failed: HTTP ${purged.response.status}`);
 
