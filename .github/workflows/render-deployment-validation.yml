@@ -53,6 +53,8 @@ jobs:
           node --check neon-migration/scripts/configure-cors.mjs
           node --check portal/app.js
           node --check portal/sha256.js
+          node --check portal/neon-url.js
+          node --test portal/neon-url.test.mjs
 
       - name: Test remote migration contracts and browser hashing
         run: node --test tests/unit/remote-migration-*.test.mjs
