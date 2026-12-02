@@ -2,7 +2,7 @@ const RENDER_API = "https://api.render.com/v1";
 const NEON_API = "https://console.neon.tech/api/v2";
 
 async function providerRequest(base, token, path, options = {}) {
-  const response = await fetch(new URL(path, base), {
+  const response = await fetch(new URL(`${base}${path}`), {
     ...options,
     signal: AbortSignal.timeout(20_000),
     headers: {
