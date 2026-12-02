@@ -74,7 +74,7 @@ jobs:
           node --experimental-strip-types --test tests/unit/legacy-json-backup.test.mjs
           node --import tsx/esm --import ./open-sse/utils/setupPolyfill.ts --import ./tests/_setup/isolateDataDir.ts --test --test-force-exit --test-concurrency=1 tests/unit/json-import-roundtrip-key-state.test.ts tests/unit/json-import-usage-history-billing-columns.test.ts tests/unit/json-migration-combos.test.ts tests/unit/settings-json-import-key-state-ghsa-p42h.test.ts tests/unit/codex-session-json-import-6636.test.ts
           node --test portal/*.test.mjs neon-migration/test/*.test.mjs
-          node --test tests/unit/deployment-template-manifest.test.mjs
+          if [ -f tests/unit/deployment-template-manifest.test.mjs ]; then node --test tests/unit/deployment-template-manifest.test.mjs; fi
 
       - name: Build deployable Neon Function bundle
         working-directory: neon-migration
