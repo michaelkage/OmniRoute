@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: omniroute-deployment-control-plane
+    runtime: node
+    plan: starter
+    region: oregon
+    rootDir: provisioner
+    buildCommand: npm install --omit=dev --no-audit --no-fund
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeployTrigger: off
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: COOKIE_SAMESITE
+        value: None
+      - key: APP_RETURN_PATH
+        value: /setup/
+      - key: DATABASE_URL
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: ALLOWED_ORIGIN
+        sync: false
+      - key: CREDENTIAL_ENCRYPTION_KEY
+        sync: false
