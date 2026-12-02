@@ -42,6 +42,7 @@ import {
 } from "../usage/callLogArtifacts";
 import { migrateLegacyEncryptedString } from "./encryption";
 import { serializeJsonField } from "./providers/columns";
+import { validateLegacyJsonBackup } from "./legacyJsonBackup";
 import { invalidateDbCache } from "./readCache";
 import { rowToCamel } from "./caseMapping";
 import { isAutomatedTestProcess } from "@/shared/utils/testProcess";
@@ -1599,20 +1600,18 @@ export async function ensureDbInitialized(): Promise<void> {
 function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
   try {
     const raw = fs.readFileSync(jsonPath, "utf-8");
-    const data = JSON.parse(raw);
+    const data: unknown = JSON.parse(raw);
+    validateLegacyJsonBackup(data);
+    const backup = data as Record<string, any>;
 
-    const connCount = (data.providerConnections || []).length;
-    const nodeCount = (data.providerNodes || []).length;
-    const keyCount = (data.apiKeys || []).length;
-
-    if (connCount === 0 && nodeCount === 0 && keyCount === 0) {
-      console.log("[DB] db.json has no data to migrate, skipping");
-      fs.renameSync(jsonPath, jsonPath + ".empty");
-      return;
-    }
+    const connCount = (backup.providerConnections || []).length;
+    const nodeCount = (backup.providerNodes || []).length;
+    const keyCount = (backup.apiKeys || []).length;
+    const comboCount = (backup.combos || []).length;
+    const teamCount = (backup.teams || []).length;
 
     console.log(
-      `[DB] Migrating db.json → SQLite (${connCount} connections, ${nodeCount} nodes, ${keyCount} keys)...`
+      `[DB] Migrating db.json → SQLite (${connCount} connections, ${nodeCount} nodes, ${keyCount} keys, ${comboCount} combos, ${teamCount} teams)...`
     );
 
     const migrate = db.transaction(() => {
@@ -1780,6 +1779,74 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
           createdAt: apiKey.createdAt || new Date().toISOString(),
         });
       }
+
+      const insertBackupRows = (
+        table:
+          | "teams"
+          | "api_key_billing_team_history"
+          | "usage_history"
+          | "daily_team_usage_summary"
+          | "domain_cost_history"
+          | "domain_budgets",
+        rows: Record<string, unknown>[],
+      ) => {
+        if (!rows.length) return;
+        const tableInfo = db.pragma(`table_info(${table})`) as Array<{ name: string }>;
+        if (!tableInfo.length) throw new Error(`Required backup table "${table}" is unavailable.`);
+        const allowedColumns = new Set(tableInfo.map((column) => column.name));
+        const statements = new Map<string, PreparedStatement>();
+
+        for (const row of rows) {
+          const entries = Object.entries(row).filter(
+            ([key, value]) => allowedColumns.has(key) && value !== undefined,
+          );
+          if (!entries.length) continue;
+          const names = entries.map(([key]) => key);
+          const signature = names.join("\u0000");
+          let statement = statements.get(signature);
+          if (!statement) {
+            const columns = names.map((name) => `"${name.replace(/"/g, '""')}"`).join(", ");
+            const placeholders = names.map(() => "?").join(", ");
+            statement = db.prepare(
+              `INSERT OR REPLACE INTO "${table}" (${columns}) VALUES (${placeholders})`,
+            );
+            statements.set(signature, statement);
+          }
+          statement.run(...entries.map(([, value]) => value));
+        }
+      };
+
+      const nowIso = new Date().toISOString();
+      insertBackupRows(
+        "teams",
+        (backup.teams || []).map((team: Record<string, any>) => ({
+          id: team.id,
+          name: team.name,
+          description: team.description ?? "",
+          status: team.status ?? "active",
+          max_budget_usd: team.maxBudgetUsd ?? null,
+          budget_duration: team.budgetDuration ?? null,
+          budget_reset_at: team.budgetResetAt ?? null,
+          created_at: team.createdAt ?? nowIso,
+          updated_at: team.updatedAt ?? nowIso,
+          archived_at: team.archivedAt ?? null,
+        })),
+      );
+      insertBackupRows(
+        "api_key_billing_team_history",
+        (backup.apiKeyBillingTeamHistory || []).map((binding: Record<string, any>) => ({
+          id: binding.id,
+          api_key_id: binding.apiKeyId,
+          team_id: binding.teamId,
+          valid_from: binding.validFrom,
+          valid_to: binding.validTo ?? null,
+          created_at: binding.createdAt ?? nowIso,
+        })),
+      );
+      insertBackupRows("usage_history", backup.usageHistory || []);
+      insertBackupRows("daily_team_usage_summary", backup.dailyTeamUsageSummary || []);
+      insertBackupRows("domain_cost_history", backup.domainCostHistory || []);
+      insertBackupRows("domain_budgets", backup.domainBudgets || []);
     });
 
     migrate();
