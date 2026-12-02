@@ -85,6 +85,7 @@ async function uploadViaBrowser(filename, bytes) {
   const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
   try {
     const page = await browser.newPage();
+    await page.setBypassCSP(true);
     page.setDefaultTimeout(60_000);
     await page.goto("https://omniroute.online/", { waitUntil: "domcontentloaded", timeout: 60_000 });
     const result = await page.evaluate(async ({ api, secret, filename, digest, bytes }) => {
