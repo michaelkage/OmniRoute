@@ -65,7 +65,8 @@ async function startUpload() {
   bar.style.width = "0%";
   try {
     if (!selectedFile) throw new Error("Choose a database export first.");
-    if (selectedFile.size < 4096) throw new Error("The selected file is too small to be a valid database export.");
+    const isJson = selectedFile.name.toLowerCase().endsWith(".json");
+    if (selectedFile.size < (isJson ? 2 : 4096)) throw new Error("The selected file is too small to be a valid database export.");
     if (selectedFile.size > 4 * 1024 ** 3) throw new Error("Maximum supported upload size is 4 GiB.");
     const base = apiBase();
     setStatus("Calculating SHA-256 without buffering the full file…");
