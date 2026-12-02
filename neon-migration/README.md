@@ -4,7 +4,7 @@ This is a dedicated Neon Function control plane. It stores migration metadata in
 
 ## Security model
 
-The first release is intentionally single-owner. Generate one random secret with at least 32 random bytes and configure the same value as `OMNIROUTE_MIGRATION_SECRET` in the Neon Function and Render. The browser portal asks for this key at runtime; it is never embedded in GitHub Pages, local storage, or a URL.
+The first release is intentionally single-owner. Generate one random secret with at least 32 random bytes (`openssl rand -hex 32`) and configure the same value as `OMNIROUTE_MIGRATION_SECRET` in the Neon Function and Render. The browser portal asks for this key at runtime; it is never embedded in GitHub Pages, local storage, or a URL.
 
 The API exposes only one logical installation (`primary`). Do not reuse this key for another OmniRoute installation. Provider sign-in and multi-account ownership are explicitly out of scope for this release.
 
@@ -20,13 +20,13 @@ The API exposes only one logical installation (`primary`). Do not reuse this key
    ```
 4. Add `OMNIROUTE_MIGRATION_SECRET` to the ignored local env file. Set `OMNIROUTE_MIGRATION_PORTAL_ORIGIN` to the exact GitHub Pages origin, without a path.
 5. Review `neon config plan`, then deploy the declared function and bucket with `neon deploy --env .env.local` (or the env file actually used by your Neon CLI).
-6. Set the same secret and the Function invocation URL in Render as `OMNIROUTE_MIGRATION_SECRET` and `OMNIROUTE_MIGRATION_API_URL`.
+6. Apply the exact-origin CORS rule to the disposable branch bucket with `npm run configure-cors` after `neon env pull`; verify the browser PUT works. The script allows only the configured Pages origin.\n7. Set the same secret and the Function invocation URL in Render as `OMNIROUTE_MIGRATION_SECRET` and `OMNIROUTE_MIGRATION_API_URL`.
 
 Never commit the env file or paste the secret into an issue, pull request, or deployment log.
 
 ## Protocol
 
-- `POST /v1/migrations`: create metadata and issue a five-minute presigned PUT URL.
+- `POST /v1/migrations`: create metadata and issue a one-hour presigned PUT URL.
 - `POST /v1/migrations/:id/finalize`: verify object length and signed metadata, then mark it ready.
 - `GET /v1/migrations/:id/status`: inspect state.
 - `POST /v1/migrations/:id/claim`: Render claims a ready migration using a 15-minute lease and receives a short-lived GET URL.
