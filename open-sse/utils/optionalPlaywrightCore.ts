@@ -1,18 +1,27 @@
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { packInstallDir } from "./optionalPacks.ts";
 
 type PlaywrightCore = typeof import("playwright-core");
 
+// Keep createRequire's anchor statically analyzable. Passing a path.join() result
+// to createRequire makes webpack emit a Critical dependency warning for every
+// server entry that reaches this optional loader.
+const appRequire = createRequire(import.meta.url);
+
 /** Resolve the optional browser pack explicitly: native ESM ignores NODE_PATH. */
 export async function loadPlaywrightCore(): Promise<PlaywrightCore> {
   const packRoot = packInstallDir("browser-runtime");
-  const member = path.join(packRoot, "node_modules", "playwright-core", "package.json");
+  const nodeModules = path.join(packRoot, "node_modules");
+  const member = path.join(nodeModules, "playwright-core", "package.json");
   if (existsSync(member)) {
-    // Installed packs take precedence over the bundled dependency, as in Electron.
-    return createRequire(path.join(packRoot, "package.json"))("playwright-core") as PlaywrightCore;
+    // Resolve from the pack's node_modules without constructing createRequire()
+    // dynamically. webpackIgnore preserves the runtime-selected pack entry point.
+    const resolved = appRequire.resolve("playwright-core", { paths: [nodeModules] });
+    return (await import(/* webpackIgnore: true */ pathToFileURL(resolved).href)) as PlaywrightCore;
   }
   try {
     return await import("playwright-core");
