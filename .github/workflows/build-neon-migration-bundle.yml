@@ -48,22 +48,6 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
-      - name: Configure and verify disposable migration bucket CORS
-        working-directory: neon-migration
-        env:
-          AWS_ENDPOINT_URL_S3: https://br-muddy-meadow-be995guo.storage.c-9.us-east-2.aws.neon.tech
-          AWS_REGION: us-east-2
-          AWS_ACCESS_KEY_ID: ${{ secrets.NEON_STORAGE_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.NEON_STORAGE_SECRET_ACCESS_KEY }}
-          OMNIROUTE_MIGRATION_PORTAL_ORIGIN: https://michaelkage.github.io
-        run: |
-          set -euo pipefail
-          if [ -z "${AWS_ACCESS_KEY_ID}" ] || [ -z "${AWS_SECRET_ACCESS_KEY}" ]; then
-            echo "::error::Set NEON_STORAGE_ACCESS_KEY_ID and NEON_STORAGE_SECRET_ACCESS_KEY repository secrets."
-            exit 1
-          fi
-          npm run configure-cors
-
       - name: Deploy Function to disposable Neon branch
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
