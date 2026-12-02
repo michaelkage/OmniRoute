@@ -426,12 +426,12 @@ async function restore() {
       fs.createWriteStream(dumpFile, { flags: "wx", mode: 0o600 })
     );
     await postgresDone;
-    log("restore.snapshot.decompressed", "success", { expandedBytes, expandedSize: formatBytes(expandedBytes), durationMs: Date.now() - startedAt });
 
     if (expandedBytes === 0) {
       log("restore.no-snapshot", "info", { durationMs: Date.now() - startedAt, action: "allow-first-time-sqlite-initialization" });
       return false;
     }
+    log("restore.snapshot.decompressed", "success", { expandedBytes, expandedSize: formatBytes(expandedBytes), durationMs: Date.now() - startedAt });
 
     const sqlite = spawn("sqlite3", [tempDb], { stdio: ["pipe", "ignore", "pipe"] });
     const sqliteError = captureTail(sqlite.stderr);
