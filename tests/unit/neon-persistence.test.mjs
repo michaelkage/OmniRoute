@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { createBase64Decoder, createBase64Encoder, parseInterval, parsePostgresConnection, parseRetention } from "../../scripts/neon/persistence.mjs";
+import { createBase64Decoder, createBase64Encoder, nonEmptyReadable, parseInterval, parsePostgresConnection, parseRetention } from "../../scripts/neon/persistence.mjs";
 
 test("snapshot retention clamps to the supported range", () => {
   assert.equal(parseRetention("0"), 1);
@@ -67,4 +67,17 @@ test("streaming base64 decoder handles arbitrary chunks and COPY newlines", asyn
   });
   await pipeline(Readable.from(chunks), createBase64Decoder(), sink);
   assert.deepEqual(Buffer.concat(output), payload);
+});
+
+test("empty Neon COPY stream is detected before decompression", async () => {
+  assert.equal(await nonEmptyReadable(Readable.from([])), null);
+});
+
+test("non-empty Neon COPY stream preserves its first and subsequent chunks", async () => {
+  const source = Readable.from([Buffer.from("first"), Buffer.from("second")]);
+  const stream = await nonEmptyReadable(source);
+  assert.ok(stream);
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  assert.equal(Buffer.concat(chunks).toString(), "firstsecond");
 });
