@@ -113,11 +113,12 @@ async function route(request) {
 
   if (request.method === "POST" && path === "/v1/migrations") {
     const body = await request.json().catch(() => null);
-    if (!body || !validFormat(body.filename) || !Number.isSafeInteger(body.byteLength) ||
-        body.byteLength < 4096 || body.byteLength > MAX_BYTES || !validDigest(body.sha256)) {
+    const format = validFormat(body?.filename);
+    const minimumBytes = format === "sqlite" ? 4096 : 2;
+    if (!body || !format || !Number.isSafeInteger(body.byteLength) ||
+        body.byteLength < minimumBytes || body.byteLength > MAX_BYTES || !validDigest(body.sha256)) {
       return json({ error: "Provide a supported filename, valid size and SHA-256 checksum." }, 400);
     }
-    const format = validFormat(body.filename);
     const id = randomUUID();
     const filename = String(body.filename).split(/[\\/]/).pop().slice(0, 180);
     const contentType = format === "json" ? "application/json" : "application/octet-stream";
