@@ -226,13 +226,29 @@ async function main() {
   const markerExists = Boolean(MIGRATION_ID && fs.existsSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID)));
 
   if (MIGRATION_ID && markerExists && hasLocalDb) {
-    const status = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
-    if (status.state === "completed") {
+    process.env.OMNIROUTE_SKIP_NEON_SNAPSHOT_RESTORE = "1";
+    let status = null;
+    try {
+      status = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
+    } catch (error) {
+      if (error.status === 404) {
+        fs.rmSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID), { force: true });
+        log("Migration metadata has expired; retaining the verified local database.");
+      } else {
+        log(`Migration API unavailable; retaining the verified local database and retrying migration confirmation on the next boot: ${error.message}`);
+      }
+    }
+    if (status?.state === "completed") {
       fs.rmSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID), { force: true });
       log("Previously completed remote migration found; starting the existing local database.");
-    } else {
-      const claim = await acquireExistingMigrationLease(MIGRATION_ID, status);
-      if (!(await installedMigrationMatches({ dataDir: DATA_DIR, sqlitePath: SQLITE_PATH, jsonPath: JSON_PATH, claim }))) {
+    } else if (status) {
+      let claim = null;
+      try {
+        claim = await acquireExistingMigrationLease(MIGRATION_ID, status);
+      } catch (error) {
+        log(`Could not renew or reclaim the migration lease; starting the verified local database without changing it: ${error.message}`);
+      }
+      if (claim && !(await installedMigrationMatches({ dataDir: DATA_DIR, sqlitePath: SQLITE_PATH, jsonPath: JSON_PATH, claim }))) {
         await apiRequest(`/v1/migrations/${MIGRATION_ID}/fail`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -240,7 +256,7 @@ async function main() {
         }).catch(() => {});
         fs.rmSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID), { force: true });
         log("Local database no longer matches the staged migration. It was not overwritten.");
-      } else {
+      } else if (claim) {
         await runClaimedMigration(claim, true);
         return;
       }
