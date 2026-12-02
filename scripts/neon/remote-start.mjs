@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
+import { migrationMarkerPath, installedMigrationMatches, writeMigrationMarker, installFileNoReplace } from "./remote-files.mjs";
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(os.homedir(), ".omniroute"));
 const SQLITE_PATH = path.join(DATA_DIR, "storage.sqlite");
@@ -62,63 +63,6 @@ function validateSqlite(filePath) {
     if (!names.has(table)) throw new Error(`SQLite database is missing required table: ${table}`);
   }
 }
-function migrationMarkerPath(id) {
-  return path.join(DATA_DIR, `.remote-migration-${id}.json`);
-}
-async function hashFile(filePath) {
-  const hash = createHash("sha256");
-  let byteLength = 0;
-  for await (const chunk of fs.createReadStream(filePath)) {
-    byteLength += chunk.length;
-    hash.update(chunk);
-  }
-  return { byteLength, sha256: hash.digest("hex") };
-}
-async function installedMigrationMatches(claim) {
-  const markerPath = migrationMarkerPath(claim.id);
-  let marker;
-  try {
-    marker = JSON.parse(fs.readFileSync(markerPath, "utf8"));
-  } catch {
-    return false;
-  }
-  if (marker.id !== claim.id || marker.format !== claim.format ||
-      marker.byteLength !== claim.byteLength || marker.sha256 !== claim.sha256) return false;
-
-  const candidates = claim.format === "sqlite"
-    ? [SQLITE_PATH]
-    : [JSON_PATH, JSON_PATH + ".migrated"];
-  for (const candidate of candidates) {
-    if (!fs.existsSync(candidate)) continue;
-    const actual = await hashFile(candidate);
-    if (actual.byteLength === claim.byteLength && actual.sha256 === claim.sha256) return true;
-  }
-  return false;
-}
-function writeMigrationMarker(claim) {
-  const markerPath = migrationMarkerPath(claim.id);
-  const tempMarker = markerPath + `.tmp-${process.pid}`;
-  const payload = JSON.stringify({
-    id: claim.id,
-    format: claim.format,
-    byteLength: claim.byteLength,
-    sha256: claim.sha256,
-  });
-  const fd = fs.openSync(tempMarker, "wx", 0o600);
-  try {
-    fs.writeFileSync(fd, payload, "utf8");
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  try {
-    fs.linkSync(tempMarker, markerPath);
-  } finally {
-    fs.rmSync(tempMarker, { force: true });
-  }
-  const dirFd = fs.openSync(DATA_DIR, "r");
-  try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
-}
 async function downloadAndInstall(claim) {
   if (!Number.isSafeInteger(claim.byteLength) ||
       claim.byteLength < (claim.format === "sqlite" ? 4096 : 2) ||
@@ -162,19 +106,14 @@ async function downloadAndInstall(claim) {
     const fd = fs.openSync(tempPath, "r");
     try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 
-    writeMigrationMarker(claim);
+    writeMigrationMarker(DATA_DIR, claim);
     markerWritten = true;
-    fs.linkSync(tempPath, target);
-    fs.unlinkSync(tempPath);
-    try {
-      const dirFd = fs.openSync(DATA_DIR, "r");
-      try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
-    } catch { /* Directory fsync is not supported on every platform. */ }
+    installFileNoReplace(tempPath, target);
     log(`Verified ${claim.format.toUpperCase()} migration ${claim.id} and installed it at ${target}.`);
   } catch (error) {
     fs.rmSync(tempPath, { force: true });
     if (markerWritten && !fs.existsSync(target)) {
-      fs.rmSync(migrationMarkerPath(claim.id), { force: true });
+      fs.rmSync(migrationMarkerPath(DATA_DIR, claim.id), { force: true });
     }
     throw error;
   }
@@ -276,7 +215,7 @@ async function acquireExistingMigrationLease(id, status) {
 async function main() {
   fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   const hasLocalDb = fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH);
-  const markerExists = Boolean(MIGRATION_ID && fs.existsSync(migrationMarkerPath(MIGRATION_ID)));
+  const markerExists = Boolean(MIGRATION_ID && fs.existsSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID)));
 
   if (MIGRATION_ID && markerExists && hasLocalDb) {
     const status = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
@@ -285,7 +224,7 @@ async function main() {
       log("Previously completed remote migration found; starting the existing local database.");
     } else {
       const claim = await acquireExistingMigrationLease(MIGRATION_ID, status);
-      if (!(await installedMigrationMatches(claim))) {
+      if (!(await installedMigrationMatches({ dataDir: DATA_DIR, sqlitePath: SQLITE_PATH, jsonPath: JSON_PATH, claim }))) {
         await apiRequest(`/v1/migrations/${MIGRATION_ID}/fail`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
