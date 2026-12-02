@@ -16,7 +16,8 @@ const SECRET = process.env.OMNIROUTE_MIGRATION_SECRET;
 const MIGRATION_ID = process.env.OMNIROUTE_REMOTE_MIGRATION_ID;
 const PORT = Number(process.env.PORT || process.env.OMNIROUTE_PORT || 20128);
 const HEALTH_URL = `http://127.0.0.1:${PORT}/api/health/ping`;
-const MAX_BYTES = Number(process.env.OMNIROUTE_MIGRATION_MAX_BYTES || 4 * 1024 ** 3);
+const MAX_BYTES = Math.min(Number(process.env.OMNIROUTE_MIGRATION_MAX_BYTES || 4 * 1024 ** 3), 4 * 1024 ** 3);
+const MAX_JSON_BYTES = Math.min(Number(process.env.OMNIROUTE_MIGRATION_MAX_JSON_BYTES || 32 * 1024 ** 2), 32 * 1024 ** 2);
 
 function log(message) { console.log("[REMOTE-MIGRATION] " + message); }
 function authHeaders(extra = {}) {
@@ -63,7 +64,7 @@ function validateSqlite(filePath) {
   }
 }
 async function downloadAndInstall(claim) {
-  if (!Number.isSafeInteger(claim.byteLength) || claim.byteLength < (claim.format === "sqlite" ? 4096 : 2) || claim.byteLength > MAX_BYTES) {
+  if (!Number.isSafeInteger(claim.byteLength) || claim.byteLength < (claim.format === "sqlite" ? 4096 : 2) || claim.byteLength > (claim.format === "json" ? MAX_JSON_BYTES : MAX_BYTES)) {
     throw new Error("Migration size is outside the configured limit.");
   }
   const target = claim.format === "sqlite" ? SQLITE_PATH : claim.format === "json" ? JSON_PATH : null;
