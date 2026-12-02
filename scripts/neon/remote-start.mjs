@@ -55,7 +55,7 @@ function validateSqlite(filePath) {
   }
 }
 async function downloadAndInstall(claim) {
-  if (!Number.isSafeInteger(claim.byteLength) || claim.byteLength < 4096 || claim.byteLength > MAX_BYTES) {
+  if (!Number.isSafeInteger(claim.byteLength) || claim.byteLength < (claim.format === "sqlite" ? 4096 : 2) || claim.byteLength > MAX_BYTES) {
     throw new Error("Migration size is outside the configured limit.");
   }
   const target = claim.format === "sqlite" ? SQLITE_PATH : claim.format === "json" ? JSON_PATH : null;
