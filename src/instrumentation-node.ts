@@ -615,7 +615,11 @@ export async function registerNodejs(): Promise<void> {
   // The feature is explicitly opt-in and remains non-applicable to cloud runtimes.
   const { restoreNeonPersistenceIfNeeded, startNeonPersistence } =
     await import("@/lib/neonPersistence");
-  await restoreNeonPersistenceIfNeeded();
+  if (process.env.OMNIROUTE_SKIP_NEON_SNAPSHOT_RESTORE === "1") {
+    console.log("[STARTUP] Neon snapshot restore skipped because an explicit remote database migration was staged.");
+  } else {
+    await restoreNeonPersistenceIfNeeded();
+  }
 
   await ensureDbReadyForBoot();
   startNeonPersistence();
