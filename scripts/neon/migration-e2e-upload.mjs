@@ -163,6 +163,9 @@ async function reclaim(id) {
 async function main() {
   if (process.env.OMNIROUTE_E2E_RECLAIM_ID) return reclaim(process.env.OMNIROUTE_E2E_RECLAIM_ID);
   if (process.argv[2] === "--reclaim") return reclaim(process.argv[3]);
+  const cors = await request("/v1/admin/cors", { method: "POST" });
+  assert(cors.response.ok && cors.body.ok === true, `Bucket CORS provisioning failed: HTTP ${cors.response.status} ${cors.body.error || ""}`);
+  process.stdout.write(JSON.stringify({ bucketCors: "verified", origin: PORTAL_ORIGIN }) + "\n");
   const sqlite = await createRealSqlite();
   const sqliteResult = await uploadViaBrowser("omniroute-e2e.sqlite", sqlite);
   assert(sqliteResult.state === "ready", "Browser SQLite upload did not finalize.");
