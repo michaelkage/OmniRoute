@@ -82,7 +82,7 @@ Neon Function keeps migration metadata in Postgres, enforces the single-installa
 and issues renewable restore leases. Render streams and verifies the selected object before
 atomically staging SQLite as storage.sqlite or JSON as db.json. The existing JSON-to-SQLite
 startup migration performs the full JSON import and schema validation. An hourly Neon
-Function trigger removes abandoned uploads after 24 hours and completed objects after 30 days.
+Function trigger removes abandoned uploads after 24 hours and completed objects only after explicit operator purge.
 
 JSON uploads are capped at 8 MiB on the Free profile because the legacy JSON-to-SQLite importer parses the full document in memory; use SQLite for exports between 8 and 128 MiB. SQLite uploads are capped at 128 MiB on the Render Free profile to bound restore time and disk use; larger files are outside this first release.
 
