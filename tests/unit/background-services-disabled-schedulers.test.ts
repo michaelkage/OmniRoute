@@ -13,6 +13,7 @@ import {
   startRuntimeConfigHotReload,
   stopRuntimeConfigHotReloadForTests,
 } from "../../src/lib/config/hotReload.ts";
+import { isBackgroundServicesDisabled } from "../../src/lib/env/backgroundServices.ts";
 
 const FLAG = "OMNIROUTE_DISABLE_BACKGROUND_SERVICES";
 const originalFlag = process.env[FLAG];
@@ -178,4 +179,14 @@ function runCredentialHealthInit(flag: string | undefined): string {
 test("credential health check honours the flag outside the test-process short-circuit", () => {
   assert.equal(runCredentialHealthInit("true"), "false");
   assert.equal(runCredentialHealthInit(undefined), "true");
+});
+
+
+test("low-memory deployment mode disables optional background services without changing the normal default", () => {
+  assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_LOW_MEMORY_MODE: "1" }), true);
+  assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_LOW_MEMORY_MODE: "true" }), true);
+  assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_LOW_MEMORY_MODE: "yes" }), true);
+  assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_LOW_MEMORY_MODE: "0" }), false);
+  assert.equal(isBackgroundServicesDisabled({}), false);
+  assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_DISABLE_BACKGROUND_SERVICES: "on" }), true);
 });
