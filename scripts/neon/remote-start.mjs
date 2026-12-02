@@ -8,6 +8,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import { migrationMarkerPath, installedMigrationMatches, writeMigrationMarker, installFileNoReplace } from "./remote-files.mjs";
+import { formatBytes, logOps } from "./ops-logger.mjs";
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(os.homedir(), ".omniroute"));
 const SQLITE_PATH = path.join(DATA_DIR, "storage.sqlite");
@@ -24,7 +25,7 @@ function configuredLimit(value, fallback, ceiling) {
 const MAX_BYTES = configuredLimit(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 64 * 1024 ** 2, 64 * 1024 ** 2);
 const MAX_JSON_BYTES = configuredLimit(process.env.OMNIROUTE_MIGRATION_MAX_JSON_BYTES, 8 * 1024 ** 2, 8 * 1024 ** 2);
 
-function log(message) { console.log("[REMOTE-MIGRATION] " + message); }
+function log(message, level = "info", details = {}) { logOps("REMOTE-MIGRATION", message, details, level); }
 function authHeaders(extra = {}) {
   if (!API || !SECRET) throw new Error("Remote migration requires OMNIROUTE_MIGRATION_API_URL and OMNIROUTE_MIGRATION_SECRET.");
   return { Authorization: `Bearer ${SECRET}`, ...extra };
@@ -86,8 +87,11 @@ async function downloadAndInstall(claim) {
 
   const tempPath = path.join(DATA_DIR, `.remote-migration-${claim.id}.tmp`);
   fs.rmSync(tempPath, { force: true });
+  const startedAt = Date.now();
+  log("download.begin", "progress", { migrationId: claim.id, format: claim.format, expectedBytes: claim.byteLength, expectedSize: formatBytes(claim.byteLength) });
   const response = await fetch(claim.downloadUrl, { redirect: "error", signal: AbortSignal.timeout(10 * 60_000) });
   if (!response.ok || !response.body) throw new Error(`Could not download migration object (HTTP ${response.status}).`);
+  log("download.response", "info", { migrationId: claim.id, status: response.status, contentLength: response.headers.get("content-length") || "not-provided" });
   const hash = createHash("sha256");
   let bytes = 0;
   const limit = claim.format === "json" ? MAX_JSON_BYTES : MAX_BYTES;
@@ -102,11 +106,22 @@ async function downloadAndInstall(claim) {
   let markerWritten = false;
   try {
     await pipeline(Readable.fromWeb(response.body), verifier, fs.createWriteStream(tempPath, { flags: "wx", mode: 0o600 }));
-    if (bytes !== claim.byteLength || hash.digest("hex") !== claim.sha256) {
+    log("download.complete", "success", { migrationId: claim.id, bytes, size: formatBytes(bytes), durationMs: Date.now() - startedAt });
+    const actualSha256 = hash.digest("hex");
+    if (bytes !== claim.byteLength || actualSha256 !== claim.sha256) {
+      log("download.integrity.failed", "error", { migrationId: claim.id, actualBytes: bytes, expectedBytes: claim.byteLength, sha256Matches: actualSha256 === claim.sha256 });
       throw new Error("Migration download failed its size or SHA-256 verification.");
     }
-    if (claim.format === "sqlite") validateSqlite(tempPath);
-    else validateJsonEnvelope(tempPath);
+    log("download.integrity.passed", "success", { migrationId: claim.id, sha256Prefix: actualSha256.slice(0, 16) });
+    const validationStartedAt = Date.now();
+    if (claim.format === "sqlite") {
+      log("sqlite.integrity.begin", "progress", { migrationId: claim.id });
+      validateSqlite(tempPath);
+      log("sqlite.integrity.passed", "success", { migrationId: claim.id, durationMs: Date.now() - validationStartedAt });
+    } else {
+      validateJsonEnvelope(tempPath);
+      log("json.envelope.passed", "success", { migrationId: claim.id, durationMs: Date.now() - validationStartedAt });
+    }
 
     if (fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH)) {
       throw new Error("A local OmniRoute database appeared during restore. Refusing to overwrite it.");
@@ -117,7 +132,7 @@ async function downloadAndInstall(claim) {
     writeMigrationMarker(DATA_DIR, claim);
     markerWritten = true;
     installFileNoReplace(tempPath, target);
-    log(`Verified ${claim.format.toUpperCase()} migration ${claim.id} and installed it at ${target}.`);
+    log("restore.install.complete", "success", { migrationId: claim.id, format: claim.format, bytes, size: formatBytes(bytes), target, totalDurationMs: Date.now() - startedAt });
   } catch (error) {
     fs.rmSync(tempPath, { force: true });
     if (markerWritten && !fs.existsSync(target)) {
@@ -144,7 +159,7 @@ function startLeaseHeartbeat(migrationId) {
       lastError = null;
     } catch (error) {
       lastError = error;
-      log(`Restore lease renewal failed: ${error.message}`);
+      log("restore.lease.renew.failed", "warn", { migrationId, error: error.message });
     }
   }, 60_000);
   timer.unref?.();
@@ -156,12 +171,19 @@ function startLeaseHeartbeat(migrationId) {
   };
 }
 async function waitForDatabaseHealth(child) {
-  const deadline = Date.now() + 5 * 60_000;
+  const startedAt = Date.now();
+  const deadline = startedAt + 5 * 60_000;
+  let attempts = 0;
+  log("application.health.wait", "progress", { url: HEALTH_URL, timeoutMs: 300000 });
   while (Date.now() < deadline) {
     if (child.exitCode !== null || child.signalCode !== null) throw new Error(`OmniRoute exited before becoming healthy (code ${child.exitCode ?? child.signalCode}).`);
     try {
       const response = await fetch(HEALTH_URL, { signal: AbortSignal.timeout(2500) });
-      if (response.ok) return;
+      attempts += 1;
+      if (response.ok) {
+        log("application.health.ready", "success", { status: response.status, attempts, durationMs: Date.now() - startedAt });
+        return;
+      }
     } catch { /* The server is still starting. */ }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
@@ -169,6 +191,8 @@ async function waitForDatabaseHealth(child) {
 }
 
 async function runClaimedMigration(claim, alreadyInstalled = false) {
+  const migrationStartedAt = Date.now();
+  log("restore.claim.acquired", "success", { migrationId: claim.id, format: claim.format, bytes: claim.byteLength, alreadyInstalled });
   process.env.OMNIROUTE_SKIP_NEON_SNAPSHOT_RESTORE = "1";
   const lease = startLeaseHeartbeat(claim.id);
   let child = null;
@@ -191,8 +215,9 @@ async function runClaimedMigration(claim, alreadyInstalled = false) {
     }
     await apiRequest(`/v1/migrations/${claim.id}/complete`, { method: "POST" });
     fs.rmSync(migrationMarkerPath(DATA_DIR, claim.id), { force: true });
-    log("Database health verified. Migration marked completed.");
+    log("restore.complete", "success", { migrationId: claim.id, format: claim.format, durationMs: Date.now() - migrationStartedAt });
   } catch (error) {
+    log("restore.failed", "error", { migrationId: claim.id, error: error.message, durationMs: Date.now() - migrationStartedAt });
     await apiRequest(`/v1/migrations/${claim.id}/fail`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -243,9 +268,11 @@ async function claimMigrationWhenAvailable(id, initialStatus) {
 }
 
 async function main() {
+  const startupStartedAt = Date.now();
   fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   const hasLocalDb = fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH);
   const markerExists = Boolean(MIGRATION_ID && fs.existsSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID)));
+  log("startup.inspect", "info", { dataDir: DATA_DIR, hasLocalDatabase: hasLocalDb, migrationSelected: Boolean(MIGRATION_ID), migrationMarkerPresent: markerExists, neonPersistence: process.env.OMNIROUTE_NEON_PERSISTENCE === "1" });
 
   if (MIGRATION_ID && markerExists && hasLocalDb) {
     process.env.OMNIROUTE_SKIP_NEON_SNAPSHOT_RESTORE = "1";
@@ -317,8 +344,9 @@ async function main() {
   const child = startServer();
   const exitCode = await new Promise((resolve) => child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0))));
   process.exitCode = exitCode;
+  log("startup.server.exited", exitCode === 0 ? "success" : "error", { exitCode, durationMs: Date.now() - startupStartedAt });
 }
 main().catch((error) => {
-  console.error("[REMOTE-MIGRATION] Startup blocked:", error instanceof Error ? error.message : String(error));
+  log("startup.blocked", "error", { error: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? error.stack : undefined });
   process.exitCode = 1;
 });
