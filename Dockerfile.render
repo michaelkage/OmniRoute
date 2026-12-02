@@ -93,9 +93,7 @@ ARG NODE_DIST_URL=
 # every image build is silent; the runtime never builds, so this covers the
 # only phase Next telemetry can fire.
 ENV NEXT_TELEMETRY_DISABLED=1
-# Keep ONNX Runtime on its bundled CPU provider in container builds. The optional
-# CUDA provider download is unnecessary on Render's CPU-only runtime and can add
-# hundreds of megabytes plus a fragile NuGet network dependency.
+# Skip the optional CUDA provider download; Render runs CPU-only ONNX Runtime.
 ENV ONNXRUNTIME_NODE_INSTALL=skip
 
 # Build tools for native module compilation
