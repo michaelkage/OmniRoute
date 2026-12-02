@@ -69,7 +69,7 @@ async function startUpload() {
     const isJson = file.name.toLowerCase().endsWith(".json");
     if (file.size < (isJson ? 2 : 4096)) throw new Error("The selected file is too small to be a valid database export.");
     if (isJson && file.size > 8 * 1024 ** 2) throw new Error("JSON imports are limited to 8 MiB on the Render Free memory profile. Use a SQLite export for larger databases.");
-    if (file.size > 4 * 1024 ** 3) throw new Error("Maximum supported SQLite upload size is 4 GiB.");
+    if (file.size > 128 * 1024 ** 2) throw new Error("SQLite uploads are limited to 128 MiB on the Render Free profile.");
     const base = apiBase();
     setStatus("Calculating SHA-256 without buffering the full file…");
     const checksum = await sha256File(file);
