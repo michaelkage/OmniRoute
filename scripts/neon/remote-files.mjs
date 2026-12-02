@@ -52,6 +52,9 @@ export async function installedMigrationMatches({ dataDir, sqlitePath, jsonPath,
 }
 
 export function writeMigrationMarker(dataDir, claim) {
+  if (typeof claim.claimToken !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(claim.claimToken)) {
+    throw new Error("Invalid remote migration claim token.");
+  }
   const markerPath = migrationMarkerPath(dataDir, claim.id);
   const tempMarker = markerPath + `.tmp-${process.pid}`;
   const payload = JSON.stringify({
