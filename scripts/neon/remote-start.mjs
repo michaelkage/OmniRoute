@@ -125,12 +125,16 @@ async function main() {
   const hasLocalDb = fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH);
   let claimedId = null;
   if (MIGRATION_ID && hasLocalDb) {
-    const state = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
-    if (state.state === "restoring") {
-      await apiRequest(`/v1/migrations/${MIGRATION_ID}/complete`, { method: "POST" });
-      log("Confirmed a previously installed migration after restart.");
-    } else {
-      log("A local database already exists. Remote restore was skipped to protect it.");
+    try {
+      const state = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
+      if (state.state === "restoring") {
+        await apiRequest(`/v1/migrations/${MIGRATION_ID}/complete`, { method: "POST" });
+        log("Confirmed a previously installed migration after restart.");
+      } else {
+        log("A local database already exists. Remote restore was skipped to protect it.");
+      }
+    } catch (error) {
+      log(`A local database exists; remote status check was skipped: ${error.message}`);
     }
   } else if (MIGRATION_ID) {
     const claim = await apiRequest(`/v1/migrations/${MIGRATION_ID}/claim`, { method: "POST" });
