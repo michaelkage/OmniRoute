@@ -100,6 +100,7 @@ async function startUpload() {
   }
 }
 drop.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("click", (event) => event.stopPropagation());
 drop.addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") { event.preventDefault(); fileInput.click(); }
 });
