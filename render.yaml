@@ -3,7 +3,7 @@ services:
     name: omniroute
     runtime: docker
     plan: free
-    dockerfilePath: ./Dockerfile
+    dockerfilePath: ./Dockerfile.render
     dockerContext: .
     healthCheckPath: /api/health
     autoDeployTrigger: off
