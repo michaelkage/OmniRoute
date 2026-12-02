@@ -1,5 +1,4 @@
-import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -7,20 +6,51 @@ import { packInstallDir } from "./optionalPacks.ts";
 
 type PlaywrightCore = typeof import("playwright-core");
 
-// Keep createRequire's anchor statically analyzable. Passing a path.join() result
-// to createRequire makes webpack emit a Critical dependency warning for every
-// server entry that reaches this optional loader.
-const appRequire = createRequire(import.meta.url);
+function packageImportEntry(packageJson: {
+  exports?: string | Record<string, unknown>;
+  module?: string;
+  main?: string;
+}): string {
+  const rootExport = typeof packageJson.exports === "object" && packageJson.exports !== null
+    ? packageJson.exports["."]
+    : packageJson.exports;
+  const conditions = rootExport && typeof rootExport === "object"
+    ? rootExport as Record<string, unknown>
+    : null;
+  const entry = typeof rootExport === "string"
+    ? rootExport
+    : conditions?.import ??
+      (conditions?.node && typeof conditions.node === "object"
+        ? (conditions.node as Record<string, unknown>).import
+        : undefined) ??
+      conditions?.default ??
+      packageJson.module ??
+      packageJson.main;
+  if (typeof entry !== "string" || !entry) {
+    throw new Error("The installed playwright-core package has no importable entry point.");
+  }
+  return entry;
+}
 
 /** Resolve the optional browser pack explicitly: native ESM ignores NODE_PATH. */
 export async function loadPlaywrightCore(): Promise<PlaywrightCore> {
   const packRoot = packInstallDir("browser-runtime");
-  const nodeModules = path.join(packRoot, "node_modules");
-  const member = path.join(nodeModules, "playwright-core", "package.json");
-  if (existsSync(member)) {
-    // Resolve from the pack's node_modules without constructing createRequire()
-    // dynamically. webpackIgnore preserves the runtime-selected pack entry point.
-    const resolved = appRequire.resolve("playwright-core", { paths: [nodeModules] });
+  const packageDir = path.join(packRoot, "node_modules", "playwright-core");
+  const manifestPath = path.join(packageDir, "package.json");
+  if (existsSync(manifestPath)) {
+    // Read the package's ESM export and import its absolute file URL at runtime.
+    // webpackIgnore is intentional: the package is installed into the optional
+    // browser-runtime pack after image build and must not be bundled into routes.
+    const packageJson = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+      exports?: string | Record<string, unknown>;
+      module?: string;
+      main?: string;
+    };
+    const entry = packageImportEntry(packageJson);
+    const resolved = path.resolve(packageDir, entry);
+    if (!resolved.startsWith(packageDir + path.sep) || !existsSync(resolved)) {
+      throw new Error("The browser-runtime pack has an invalid playwright-core entry point.");
+    }
     return (await import(/* webpackIgnore: true */ pathToFileURL(resolved).href)) as PlaywrightCore;
   }
   try {
