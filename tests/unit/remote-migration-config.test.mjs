@@ -9,7 +9,7 @@ test("Neon infrastructure config parses and declares private migration storage a
   const source = ts.createSourceFile(filename.pathname, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   assert.deepEqual(source.parseDiagnostics, []);
   assert.match(sourceText, /buckets:\s*\{\s*[\"']omniroute-migrations[\"']:\s*\{\},?\s*\}/s);
-  assert.match(sourceText, /OMNIROUTE_MIGRATION_BUCKET:[\\s\\S]*?"omniroute-migrations"/);
+  assert.match(sourceText, /OMNIROUTE_MIGRATION_BUCKET:[\s\S]*?"omniroute-migrations"/);
   assert.match(sourceText, /hourly-migration-cleanup/);
   assert.match(sourceText, /functionPath:\s*"\/internal\/cleanup"/);
 });
