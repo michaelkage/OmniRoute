@@ -2,7 +2,9 @@ import { isUtf8 } from "node:buffer";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import { version } from "../../../../package.json";
+import packageJson from "../../../../package.json";
+
+const version = packageJson.version;
 import { parseAndValidateNonMetadataUrl } from "../../../shared/network/outboundUrlGuard";
 import { safeExportError } from "../safeExportError";
 import type { LogExportDestinationType, LogExportRecord } from "../types";
