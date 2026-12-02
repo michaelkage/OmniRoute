@@ -10,7 +10,14 @@ import Database from "better-sqlite3";
 
 const API = process.env.OMNIROUTE_MIGRATION_API_URL?.replace(/\/$/, "");
 const SECRET = process.env.OMNIROUTE_MIGRATION_SECRET;
-if (!API || !SECRET) throw new Error("Migration API URL and secret are required.");
+const PORTAL_ORIGIN = process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN;
+if (!API || !SECRET || !PORTAL_ORIGIN) {
+  throw new Error("Migration API URL, secret, and exact portal origin are required.");
+}
+const normalizedPortalOrigin = new URL(PORTAL_ORIGIN).origin;
+if (normalizedPortalOrigin !== PORTAL_ORIGIN || !/^https:\/\//i.test(PORTAL_ORIGIN)) {
+  throw new Error("OMNIROUTE_MIGRATION_PORTAL_ORIGIN must be an exact HTTPS origin without a path.");
+}
 const headers = (extra = {}) => ({ Authorization: `Bearer ${SECRET}`, ...extra });
 const request = async (route, options = {}) => {
   const response = await fetch(API + route, {
@@ -87,7 +94,7 @@ async function uploadViaBrowser(filename, bytes) {
     const page = await browser.newPage();
     await page.setBypassCSP(true);
     page.setDefaultTimeout(60_000);
-    await page.goto("https://omniroute.online/", { waitUntil: "domcontentloaded", timeout: 60_000 });
+    await page.goto(`${PORTAL_ORIGIN}/`, { waitUntil: "domcontentloaded", timeout: 60_000 });
     const result = await page.evaluate(async ({ api, secret, filename, digest, bytes }) => {
       const auth = { Authorization: `Bearer ${secret}` };
       const created = await fetch(api + "/v1/migrations", {
@@ -112,7 +119,7 @@ async function uploadViaBrowser(filename, bytes) {
       }
       return { id: createBody.id, state: finalizeBody.state, origin: location.origin };
     }, { api: API, secret: SECRET, filename, digest, bytes: Array.from(bytes) });
-    assert(result.origin === "https://omniroute.online", `Unexpected browser origin: ${result.origin}`);
+    assert(result.origin === normalizedPortalOrigin, `Unexpected browser origin: ${result.origin}`);
     return result;
   } finally {
     await browser.close();
