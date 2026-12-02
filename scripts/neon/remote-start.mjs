@@ -62,26 +62,92 @@ function validateSqlite(filePath) {
     if (!names.has(table)) throw new Error(`SQLite database is missing required table: ${table}`);
   }
 }
+function migrationMarkerPath(id) {
+  return path.join(DATA_DIR, `.remote-migration-${id}.json`);
+}
+async function hashFile(filePath) {
+  const hash = createHash("sha256");
+  let byteLength = 0;
+  for await (const chunk of fs.createReadStream(filePath)) {
+    byteLength += chunk.length;
+    hash.update(chunk);
+  }
+  return { byteLength, sha256: hash.digest("hex") };
+}
+async function installedMigrationMatches(claim) {
+  const markerPath = migrationMarkerPath(claim.id);
+  let marker;
+  try {
+    marker = JSON.parse(fs.readFileSync(markerPath, "utf8"));
+  } catch {
+    return false;
+  }
+  if (marker.id !== claim.id || marker.format !== claim.format ||
+      marker.byteLength !== claim.byteLength || marker.sha256 !== claim.sha256) return false;
+
+  const candidates = claim.format === "sqlite"
+    ? [SQLITE_PATH]
+    : [JSON_PATH, JSON_PATH + ".migrated"];
+  for (const candidate of candidates) {
+    if (!fs.existsSync(candidate)) continue;
+    const actual = await hashFile(candidate);
+    if (actual.byteLength === claim.byteLength && actual.sha256 === claim.sha256) return true;
+  }
+  return false;
+}
+function writeMigrationMarker(claim) {
+  const markerPath = migrationMarkerPath(claim.id);
+  const tempMarker = markerPath + `.tmp-${process.pid}`;
+  const payload = JSON.stringify({
+    id: claim.id,
+    format: claim.format,
+    byteLength: claim.byteLength,
+    sha256: claim.sha256,
+  });
+  const fd = fs.openSync(tempMarker, "wx", 0o600);
+  try {
+    fs.writeFileSync(fd, payload, "utf8");
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  try {
+    fs.linkSync(tempMarker, markerPath);
+  } finally {
+    fs.rmSync(tempMarker, { force: true });
+  }
+  const dirFd = fs.openSync(DATA_DIR, "r");
+  try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
+}
 async function downloadAndInstall(claim) {
-  if (!Number.isSafeInteger(claim.byteLength) || claim.byteLength < (claim.format === "sqlite" ? 4096 : 2) || claim.byteLength > (claim.format === "json" ? MAX_JSON_BYTES : MAX_BYTES)) {
+  if (!Number.isSafeInteger(claim.byteLength) ||
+      claim.byteLength < (claim.format === "sqlite" ? 4096 : 2) ||
+      claim.byteLength > (claim.format === "json" ? MAX_JSON_BYTES : MAX_BYTES)) {
     throw new Error("Migration size is outside the configured limit.");
   }
   const target = claim.format === "sqlite" ? SQLITE_PATH : claim.format === "json" ? JSON_PATH : null;
   if (!target) throw new Error("Migration format is unsupported.");
   fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  if (fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH)) {
+    throw new Error("A local OmniRoute database already exists. Refusing to overwrite it.");
+  }
+
   const tempPath = path.join(DATA_DIR, `.remote-migration-${claim.id}.tmp`);
+  fs.rmSync(tempPath, { force: true });
   const response = await fetch(claim.downloadUrl, { redirect: "error" });
   if (!response.ok || !response.body) throw new Error(`Could not download migration object (HTTP ${response.status}).`);
   const hash = createHash("sha256");
   let bytes = 0;
+  const limit = claim.format === "json" ? MAX_JSON_BYTES : MAX_BYTES;
   const verifier = new Transform({
     transform(chunk, _encoding, callback) {
       bytes += chunk.length;
-      if (bytes > claim.byteLength || bytes > MAX_BYTES) return callback(new Error("Migration download exceeded its declared size."));
+      if (bytes > claim.byteLength || bytes > limit) return callback(new Error("Migration download exceeded its declared size."));
       hash.update(chunk);
       callback(null, chunk);
     },
   });
+  let markerWritten = false;
   try {
     await pipeline(Readable.fromWeb(response.body), verifier, fs.createWriteStream(tempPath, { flags: "wx", mode: 0o600 }));
     if (bytes !== claim.byteLength || hash.digest("hex") !== claim.sha256) {
@@ -95,6 +161,9 @@ async function downloadAndInstall(claim) {
     }
     const fd = fs.openSync(tempPath, "r");
     try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+
+    writeMigrationMarker(claim);
+    markerWritten = true;
     fs.linkSync(tempPath, target);
     fs.unlinkSync(tempPath);
     try {
@@ -104,6 +173,9 @@ async function downloadAndInstall(claim) {
     log(`Verified ${claim.format.toUpperCase()} migration ${claim.id} and installed it at ${target}.`);
   } catch (error) {
     fs.rmSync(tempPath, { force: true });
+    if (markerWritten && !fs.existsSync(target)) {
+      fs.rmSync(migrationMarkerPath(claim.id), { force: true });
+    }
     throw error;
   }
 }
@@ -149,50 +221,85 @@ async function waitForDatabaseHealth(child) {
   throw new Error("OmniRoute did not pass its database health check within five minutes.");
 }
 
-async function main() {
-  const hasLocalDb = fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH);
-  if (MIGRATION_ID && hasLocalDb) {
-    try {
-      const state = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
-      if (state.state === "restoring") {
-        await apiRequest(`/v1/migrations/${MIGRATION_ID}/complete`, { method: "POST" });
-        log("Confirmed a previously installed migration after restart.");
-      } else {
-        log("A local database already exists. Remote restore was skipped to protect it.");
-      }
-    } catch (error) {
-      log(`A local database exists; remote status check was skipped: ${error.message}`);
-    }
-  } else if (MIGRATION_ID) {
-    const claim = await apiRequest(`/v1/migrations/${MIGRATION_ID}/claim`, { method: "POST" });
-    const lease = startLeaseHeartbeat(claim.id);
-    let child = null;
-    try {
+async function runClaimedMigration(claim, alreadyInstalled = false) {
+  const lease = startLeaseHeartbeat(claim.id);
+  let child = null;
+  let exitPromise = null;
+  try {
+    if (!alreadyInstalled) {
       await downloadAndInstall(claim);
       process.env.OMNIROUTE_SKIP_NEON_SNAPSHOT_RESTORE = "1";
-      lease.assertHealthy();
-      child = startServer();
-      await waitForDatabaseHealth(child);
-      lease.assertHealthy();
-      if (claim.format === "json" && (!fs.existsSync(JSON_PATH + ".migrated") || fs.existsSync(JSON_PATH))) {
-        throw new Error("OmniRoute did not complete its existing JSON-to-SQLite migration.");
-      }
-      await apiRequest(`/v1/migrations/${claim.id}/complete`, { method: "POST" });
-      log("Database health verified. Migration marked completed.");
-    } catch (error) {
-      await apiRequest(`/v1/migrations/${claim.id}/fail`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ failureCode: child ? "application_not_healthy" : "download_or_validation_failed" }),
-      }).catch(() => {});
-      if (child) child.kill("SIGTERM");
-      throw error;
-    } finally {
-      lease.stop();
     }
-    const exitCode = await new Promise((resolve) => child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0))));
-    process.exitCode = exitCode;
+    lease.assertHealthy();
+    child = startServer();
+    exitPromise = new Promise((resolve) => {
+      child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
+    });
+    await waitForDatabaseHealth(child);
+    lease.assertHealthy();
+    if (claim.format === "json" &&
+        (!fs.existsSync(JSON_PATH + ".migrated") || fs.existsSync(JSON_PATH))) {
+      throw new Error("OmniRoute did not complete its existing JSON-to-SQLite migration.");
+    }
+    await apiRequest(`/v1/migrations/${claim.id}/complete`, { method: "POST" });
+    fs.rmSync(migrationMarkerPath(claim.id), { force: true });
+    log("Database health verified. Migration marked completed.");
+  } catch (error) {
+    await apiRequest(`/v1/migrations/${claim.id}/fail`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ failureCode: child ? "application_not_healthy" : "download_or_validation_failed" }),
+    }).catch(() => {});
+    if (child) child.kill("SIGTERM");
+    throw error;
+  } finally {
+    lease.stop();
+  }
+  const exitCode = await exitPromise;
+  process.exitCode = exitCode;
+}
+
+async function acquireExistingMigrationLease(id, status) {
+  if (status.state === "restoring" && status.claimLeaseUntil &&
+      new Date(status.claimLeaseUntil).getTime() > Date.now()) {
+    await apiRequest(`/v1/migrations/${id}/renew`, { method: "POST" });
+    return { ...status, id };
+  }
+  return apiRequest(`/v1/migrations/${id}/claim`, { method: "POST" });
+}
+
+async function main() {
+  fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  const hasLocalDb = fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH);
+  const markerExists = Boolean(MIGRATION_ID && fs.existsSync(migrationMarkerPath(MIGRATION_ID)));
+
+  if (MIGRATION_ID && markerExists && hasLocalDb) {
+    const status = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
+    if (status.state === "completed") {
+      fs.rmSync(migrationMarkerPath(MIGRATION_ID), { force: true });
+      log("Previously completed remote migration found; starting the existing local database.");
+    } else {
+      const claim = await acquireExistingMigrationLease(MIGRATION_ID, status);
+      if (!(await installedMigrationMatches(claim))) {
+        await apiRequest(`/v1/migrations/${MIGRATION_ID}/fail`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ failureCode: "installed_file_mismatch" }),
+        }).catch(() => {});
+        fs.rmSync(migrationMarkerPath(MIGRATION_ID), { force: true });
+        log("Local database no longer matches the staged migration. It was not overwritten.");
+      } else {
+        await runClaimedMigration(claim, true);
+        return;
+      }
+    }
+  } else if (MIGRATION_ID && !hasLocalDb) {
+    if (markerExists) fs.rmSync(migrationMarkerPath(MIGRATION_ID), { force: true });
+    const claim = await apiRequest(`/v1/migrations/${MIGRATION_ID}/claim`, { method: "POST" });
+    await runClaimedMigration(claim, false);
     return;
+  } else if (MIGRATION_ID && hasLocalDb) {
+    log("A local database exists without a matching remote-migration marker. Remote restore was skipped to protect it.");
   } else if (API || SECRET) {
     log("Migration settings are incomplete or no migration ID was selected; normal startup continues.");
   }
