@@ -99,7 +99,7 @@ async function downloadAndInstall(claim) {
   }
 }
 function startServer() {
-  const child = spawn(process.execPath, ["scripts/dev/run-next.mjs", "start"], {
+  const child = spawn(process.execPath, ["dev/run-standalone.mjs"], {
     stdio: "inherit",
     env: process.env,
   });
