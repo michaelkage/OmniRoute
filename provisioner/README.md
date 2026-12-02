@@ -62,3 +62,8 @@ node provisioner/agent/runner.mjs
 ```
 
 The runner stores its device token in a mode-0600 file under `~/.config/omniroute/agent.json` and sends outbound heartbeats. It has no inbound listener and no arbitrary command execution interface. Device tokens can be revoked by the account owner.
+
+
+## Render web image
+
+Render presets use `Dockerfile.render`, a generated final stage based on the repository's `runner-web` image. It retains the web runtime and browser automation dependencies while skipping the later CLI-only and Docker-in-Docker stages. CI verifies that this file stays synchronized with the root Dockerfile.
