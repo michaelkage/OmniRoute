@@ -44,6 +44,8 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -f neon-migration/dist/omnimigrate.zip.b64
           git commit -m 'build: stage bundled Neon Function payload' || exit 0
+          git fetch origin ${GITHUB_REF_NAME}
+          git rebase origin/${GITHUB_REF_NAME}
           git push origin HEAD:${GITHUB_REF_NAME}
       - name: Upload deployment bundle and base64 payload
         uses: actions/upload-artifact@v4
