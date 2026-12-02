@@ -138,7 +138,7 @@ function startLeaseHeartbeat(migrationId) {
 async function waitForDatabaseHealth(child) {
   const deadline = Date.now() + 5 * 60_000;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`OmniRoute exited before becoming healthy (code ${child.exitCode}).`);
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error(`OmniRoute exited before becoming healthy (code ${child.exitCode ?? child.signalCode}).`);
     try {
       const response = await fetch(HEALTH_URL, { signal: AbortSignal.timeout(2500) });
       if (response.ok) return;
