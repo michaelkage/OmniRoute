@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { gotoDashboardRoute } from "./helpers/dashboardAuth";
 
-test("login and Settings > General Storage remain responsive and the storage health API succeeds", async ({
-  page,
-}) => {
+test(
+  "login and Settings > General Storage remain responsive and the storage health API succeeds",
+  async ({ page }) => {
   const startedAt = Date.now();
   const serverErrors: Array<{ url: string; status: number }> = [];
 
@@ -39,5 +39,6 @@ test("login and Settings > General Storage remain responsive and the storage hea
   );
   expect(serverErrors, "Storage-related APIs must not return 5xx").toEqual([]);
   expect(storageHealth.status).toBe(200);
-  expect(storageHealth.body?.driver).toBe("sqlite");
-});
+    expect(storageHealth.body?.driver).toBe("sqlite");
+  }
+);
