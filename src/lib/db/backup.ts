@@ -20,7 +20,6 @@ import { resetAllDbModuleState } from "./stateReset";
 import {
   DB_BACKUP_SETTINGS_NAMESPACE,
   pruneBackupDirectory,
-  resolveDbBackupRetention,
 } from "./backupRetention";
 import { getDbBackupMaxFiles, getDbBackupRetentionDays } from "./backupSettings";
 export {
