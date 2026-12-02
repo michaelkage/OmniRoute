@@ -12,7 +12,7 @@ The API exposes only one logical installation (`primary`). Do not reuse this key
 
 1. Create a dedicated Neon branch for migration testing before using production.
 2. Confirm Object Storage is enabled and the private `uploads` bucket exists on that branch.
-3. From this directory, install dependencies and use the Neon CLI:
+3. From this directory, install dependencies and use Neon CLI 4.21 or newer (required for `neon.ts` Function Triggers):
    ```sh
    npm install
    neon link
@@ -20,7 +20,7 @@ The API exposes only one logical installation (`primary`). Do not reuse this key
    ```
    During `neon link`, select the disposable test branch explicitly. Confirm the linked branch in `.neon` before running `neon config plan` or `neon deploy`; do not link the production branch for the first test.
 4. Add `OMNIROUTE_MIGRATION_SECRET` to the ignored local env file. Set `OMNIROUTE_MIGRATION_PORTAL_ORIGIN` to the exact GitHub Pages origin, without a path.
-5. Review `neon config plan`, then deploy the declared function and bucket with `neon deploy --env .env.local` (or the env file actually used by your Neon CLI).
+5. Review `neon config plan`, then deploy the declared function, bucket, and scheduled cleanup trigger with `neon deploy --env .env.local` (or the env file actually used by your Neon CLI). If Neon returns `404 function triggers not available for this project`, deploy the Function separately with `neon functions deploy omnimigrate --src src/index.mjs`; the authenticated `/v1/admin/cleanup` endpoint remains available for manual cleanup until Function Triggers are enabled.
 6. Apply the exact-origin CORS rule to the disposable branch bucket with `npm run configure-cors` after `neon env pull`; the script reads `.env.local` and allows only the configured Pages origin.
 7. Retrieve the deployed endpoint with `neon functions get omnimigrate` and use its `invocation_url`.
 8. Set the same secret and the Function invocation URL in Render as `OMNIROUTE_MIGRATION_SECRET` and `OMNIROUTE_MIGRATION_API_URL`. Add `OMNIROUTE_REMOTE_MIGRATION_ID` only when you intentionally want that Render service to restore a specific uploaded migration.
