@@ -82,3 +82,23 @@ ALTER TABLE cp_deployments ADD COLUMN IF NOT EXISTS initial_password_revealed_at
 ALTER TABLE cp_provider_connections DROP CONSTRAINT IF EXISTS cp_provider_connections_provider_check;
 ALTER TABLE cp_provider_connections ADD CONSTRAINT cp_provider_connections_provider_check
   CHECK (provider IN ('render','neon','supabase','hostinger'));
+
+CREATE TABLE IF NOT EXISTS cp_agent_enrollments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES cp_users(id) ON DELETE CASCADE,
+  code_hash text NOT NULL UNIQUE,
+  expires_at timestamptz NOT NULL,
+  consumed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS cp_local_agents (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES cp_users(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  platform text NOT NULL,
+  token_hash text NOT NULL UNIQUE,
+  last_seen_at timestamptz,
+  revoked_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS cp_local_agents_user_idx ON cp_local_agents(user_id,created_at DESC);
