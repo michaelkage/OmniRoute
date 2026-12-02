@@ -25,9 +25,11 @@ async function loadResources(provider) {
   if(provider==="render"){
     renderResources=result.resources;
     $("renderWorkspace").innerHTML='<option value="">Select a Render workspace</option>'+renderResources.map(x=>`<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)}</option>`).join("");
-  } else {
+  } else if(provider==="neon"){
     neonResources=result.resources;
     $("neonProject").innerHTML='<option value="">Select an existing Neon project</option>'+neonResources.map(x=>`<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)} · ${escapeHtml(x.region||"")}</option>`).join("");
+  } else {
+    $(provider+"Status").textContent=`Connected. Discovered ${result.resources.length} existing resources. This provider is available for discovery; its deployment preset is not enabled yet.`;
   }
 }
 function escapeHtml(value) { return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -104,13 +106,15 @@ async function boot() {
   try {
     const result=await api("/api/me");
     showWorkspace(result.user);
-    try { await api("/api/connections").then(async x=>{ for(const c of x.connections){ if(c.provider==="render") await loadResources("render"); if(c.provider==="neon") await loadResources("neon"); } }); } catch(error) { status("deployStatus",error.message,"error"); }
+    try { await api("/api/connections").then(async x=>{ for(const c of x.connections) await loadResources(c.provider); }); } catch(error) { status("deployStatus",error.message,"error"); }
   } catch { $("authState").textContent="Not connected"; }
 }
 $("login").addEventListener("click",()=>{window.location.href=API+"/auth/github";});
 $("logout").addEventListener("click",async()=>{try{await api("/api/logout",{method:"POST",body:"{}"});}finally{window.location.reload();}});
 $("connectRender").addEventListener("click",()=>connect("render"));
 $("connectNeon").addEventListener("click",()=>connect("neon"));
+$("connectSupabase").addEventListener("click",()=>connect("supabase"));
+$("connectHostinger").addEventListener("click",()=>connect("hostinger"));
 $("createNeon").addEventListener("change",event=>{$("newNeon").classList.toggle("hidden",!event.target.checked);$("existingNeon").classList.toggle("hidden",event.target.checked);});
 $("makePlan").addEventListener("click",createPlan);
 $("confirm").addEventListener("click",confirmPlan);
