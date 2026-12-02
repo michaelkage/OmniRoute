@@ -24,7 +24,8 @@ export default defineConfig({
         OMNIROUTE_MIGRATION_MAX_JSON_BYTES: {
           value: process.env.OMNIROUTE_MIGRATION_MAX_JSON_BYTES ?? String(8 * 1024 * 1024),
           required: true,
-        },\n        OMNIROUTE_MIGRATION_BUCKET: {
+        },
+        OMNIROUTE_MIGRATION_BUCKET: {
           value: process.env.OMNIROUTE_MIGRATION_BUCKET ?? "uploads",
           required: true,
         },
