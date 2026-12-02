@@ -16,7 +16,7 @@ test("validates SHA-256 digests and UUID-shaped migration ids", () => {
   assert.equal(validDigest("a".repeat(64)), true);
   assert.equal(validDigest("a".repeat(63)), false);
   assert.equal(validDigest("g".repeat(64)), false);
-  assert.equal(validId("123e4567-e89b-12d3-a456-426614174000"), true);
+  assert.equal(validId("123e4567-e89b-42d3-a456-426614174000"), true);
   assert.equal(validId("not-an-id"), false);
 });
 test("uses bounded positive integer configuration", () => {
