@@ -1,0 +1,43 @@
+# OmniRoute remote migration API
+
+This is a dedicated Neon Function control plane. It stores migration metadata in Postgres and file bytes in the existing private `uploads` bucket. It does not modify OmniRoute's live SQLite database.
+
+## Security model
+
+The first release is intentionally single-owner. Generate one random secret with at least 32 random bytes and configure the same value as `OMNIROUTE_MIGRATION_SECRET` in the Neon Function and Render. The browser portal asks for this key at runtime; it is never embedded in GitHub Pages, local storage, or a URL.
+
+The API exposes only one logical installation (`primary`). Do not reuse this key for another OmniRoute installation. Provider sign-in and multi-account ownership are explicitly out of scope for this release.
+
+## Deploy
+
+1. Create a dedicated Neon branch for migration testing before using production.
+2. Confirm Object Storage is enabled and the private `uploads` bucket exists on that branch.
+3. From this directory, install dependencies and use the Neon CLI:
+   ```sh
+   npm install
+   neon link
+   neon env pull
+   ```
+4. Add `OMNIROUTE_MIGRATION_SECRET` to the ignored local env file. Set `OMNIROUTE_MIGRATION_PORTAL_ORIGIN` to the exact GitHub Pages origin, without a path.
+5. Review `neon config plan`, then deploy the declared function and bucket with `neon deploy --env .env.local` (or the env file actually used by your Neon CLI).
+6. Set the same secret and the Function invocation URL in Render as `OMNIROUTE_MIGRATION_SECRET` and `OMNIROUTE_MIGRATION_API_URL`.
+
+Never commit the env file or paste the secret into an issue, pull request, or deployment log.
+
+## Protocol
+
+- `POST /v1/migrations`: create metadata and issue a five-minute presigned PUT URL.
+- `POST /v1/migrations/:id/finalize`: verify object length and signed metadata, then mark it ready.
+- `GET /v1/migrations/:id/status`: inspect state.
+- `POST /v1/migrations/:id/claim`: Render claims a ready migration using a 15-minute lease and receives a short-lived GET URL.
+- `POST /v1/migrations/:id/complete`: mark successful restore after OmniRoute's database health endpoint responds.
+- `POST /v1/migrations/:id/fail`: record a safe failure code.
+
+SQLite and legacy OmniRoute JSON exports are separate formats. Render verifies the downloaded byte count and SHA-256 before installing either format. SQLite integrity and required tables are checked with sqlite3. JSON is staged as `db.json`, which the existing startup migration converts into SQLite.
+
+## Important rollout gates
+
+- Neon Object Storage must permit browser CORS from the exact Pages origin for PUT requests and the signed headers. Verify this on a disposable branch before publishing the portal.
+- The API metadata checksum is a client declaration; the Render bootstrap independently hashes the actual downloaded bytes. Do not treat finalize alone as cryptographic file validation.
+- Remote restore runs only when `OMNIROUTE_REMOTE_MIGRATION_ID` is explicitly configured and no local database exists.
+- Do not configure the production Render service until the disposable branch end-to-end test, restore rollback test, and memory test pass.
