@@ -68,6 +68,7 @@ async function startUpload() {
     if (selectedFile.size < 4096) throw new Error("The selected file is too small to be a valid database export.");
     if (selectedFile.size > 4 * 1024 ** 3) throw new Error("Maximum supported upload size is 4 GiB.");
     const base = apiBase();
+    setStatus("Calculating SHA-256 without buffering the full file…");
     const checksum = await sha256File(selectedFile);
     setStatus("Creating a private upload authorization…");
     const created = await requestJson(base + "/v1/migrations", {
