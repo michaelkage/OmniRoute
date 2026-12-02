@@ -250,9 +250,10 @@ async function main() {
       log("Remote migration metadata has expired or was removed. Falling back to Neon snapshot restore.");
     }
     const completedAt = status?.completedAt ? new Date(status.completedAt).getTime() : 0;
-    const completedExpired = status?.state === "completed" &&
-      (!completedAt || Date.now() - completedAt >= 30 * 24 * 60 * 60 * 1000);
-    const uploadExpired = status && status.state !== "completed" &&
+    const withinCompletedRetention = completedAt > 0 &&
+      Date.now() - completedAt < 30 * 24 * 60 * 60 * 1000;
+    const completedExpired = status?.state === "completed" && !withinCompletedRetention;
+    const uploadExpired = status && status.state !== "completed" && !withinCompletedRetention &&
       status.expiresAt && new Date(status.expiresAt).getTime() <= Date.now();
     if (!status || completedExpired || uploadExpired) {
       if (markerExists) fs.rmSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID), { force: true });
