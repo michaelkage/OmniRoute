@@ -8,7 +8,7 @@ test("Neon infrastructure config parses and declares private migration storage a
   const sourceText = fs.readFileSync(filename, "utf8");
   const source = ts.createSourceFile(filename.pathname, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   assert.deepEqual(source.parseDiagnostics, []);
-  assert.match(sourceText, /buckets:\s*\{\s*uploads:\s*\{\}\s*\}/s);
+  assert.match(sourceText, /buckets:\s*\{\s*uploads:\s*\{\},?\s*\}/s);
   assert.match(sourceText, /hourly-migration-cleanup/);
   assert.match(sourceText, /functionPath:\s*"\/internal\/cleanup"/);
 });
