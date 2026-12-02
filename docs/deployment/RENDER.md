@@ -75,12 +75,14 @@ OmniRoute supports importing both native SQLite database files (`.db`, `.sqlite`
 dashboard for manual imports. A JSON export is not a SQLite file and must never be passed
 to `sqlite3` or renamed to a SQLite extension.
 
-The remote migration implementation is being built behind an explicit opt-in. The static
-portal uploads SQLite or JSON exports directly to the private Neon uploads bucket through
-short-lived presigned URLs. The Neon Function keeps migration metadata in Postgres. Render
-downloads and verifies the selected object before atomically staging SQLite as storage.sqlite
-or JSON as db.json; the existing JSON-to-SQLite startup migration remains responsible for
-importing JSON.
+The remote migration implementation is committed behind an explicit opt-in; it is not
+enabled on the production Render service. The GitHub Pages portal uploads SQLite or JSON
+exports directly to the private Neon uploads bucket through one-hour presigned URLs. The
+Neon Function keeps migration metadata in Postgres, enforces the single-installation secret,
+and issues renewable restore leases. Render streams and verifies the selected object before
+atomically staging SQLite as storage.sqlite or JSON as db.json. The existing JSON-to-SQLite
+startup migration performs the full JSON import and schema validation. An hourly Neon
+Function trigger removes abandoned uploads after 24 hours and completed objects after 30 days.
 
 JSON uploads are capped at 8 MiB on the Free profile because the legacy JSON-to-SQLite importer parses the full document in memory; use SQLite for larger databases. SQLite uploads are capped at 4 GiB.
 
@@ -90,8 +92,9 @@ manually into the portal for the current browser session. Neon Auth, Supabase Au
 account linking, and multi-user ownership are paused for a later milestone.
 
 The Docker startup wrapper only attempts remote restore when
-OMNIROUTE_REMOTE_MIGRATION_ID is explicitly configured. If a local database already
-exists, it skips remote restore and does not overwrite it. Do not configure production until
+OMNIROUTE_REMOTE_MIGRATION_ID is explicitly configured. A local database is never
+overwritten. A durable, checksum-bound marker lets the wrapper resume a previously
+interrupted remote restore and only complete it after the database health check passes. Do not configure production until
 the Neon Object Storage CORS policy, disposable-branch end-to-end restore, recovery behavior,
 and Render memory use have all been verified. The static portal contains no Neon credentials
 or reusable migration secret.
