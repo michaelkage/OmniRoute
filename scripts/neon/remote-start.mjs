@@ -21,7 +21,7 @@ function configuredLimit(value, fallback, ceiling) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, ceiling) : fallback;
 }
-const MAX_BYTES = configuredLimit(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 128 * 1024 ** 2, 128 * 1024 ** 2);
+const MAX_BYTES = configuredLimit(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 64 * 1024 ** 2, 64 * 1024 ** 2);
 const MAX_JSON_BYTES = configuredLimit(process.env.OMNIROUTE_MIGRATION_MAX_JSON_BYTES, 8 * 1024 ** 2, 8 * 1024 ** 2);
 
 function log(message) { console.log("[REMOTE-MIGRATION] " + message); }
@@ -220,6 +220,28 @@ async function acquireExistingMigrationLease(id, status) {
   return apiRequest(`/v1/migrations/${id}/claim`, { method: "POST" });
 }
 
+async function claimMigrationWhenAvailable(id, initialStatus) {
+  const deadline = Date.now() + 16 * 60_000;
+  let status = initialStatus;
+  while (Date.now() < deadline) {
+    try {
+      return await apiRequest(`/v1/migrations/${id}/claim`, { method: "POST" });
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      status = await apiRequest(`/v1/migrations/${id}/status`);
+      if (status.state !== "restoring") {
+        throw new Error(`Migration cannot be claimed from state ${status.state}.`);
+      }
+      const leaseUntil = status.claimLeaseUntil ? new Date(status.claimLeaseUntil).getTime() : 0;
+      if (leaseUntil <= Date.now()) continue;
+      const waitMs = Math.min(10_000, Math.max(1000, leaseUntil - Date.now()));
+      log(`Another instance owns the restore lease until ${new Date(leaseUntil).toISOString()}; waiting before retrying claim.`);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+  throw new Error("Timed out waiting for the active restore lease to expire.");
+}
+
 async function main() {
   fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   const hasLocalDb = fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH);
@@ -278,15 +300,11 @@ async function main() {
       if (markerExists) fs.rmSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID), { force: true });
       log("Remote migration is outside its recovery window. Starting with Neon snapshot fallback.");
     } else {
-      if (status.state === "restoring" || status.state === "failed") {
-        await apiRequest(`/v1/migrations/${MIGRATION_ID}/fail`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ failureCode: markerExists ? "interrupted_install" : "restore_failed" }),
-        }).catch(() => {});
-      }
       if (markerExists) fs.rmSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID), { force: true });
-      const claim = await apiRequest(`/v1/migrations/${MIGRATION_ID}/claim`, { method: "POST" });
+      // Never fail a restoring migration merely because this boot has no local
+      // files. Another instance may own a live lease and be writing its restore.
+      // The claim endpoint is the only authority allowed to reclaim an expired lease.
+      const claim = await claimMigrationWhenAvailable(MIGRATION_ID, status);
       await runClaimedMigration(claim, false);
       return;
     }
