@@ -119,7 +119,7 @@ export async function createRenderService(token, config) {
         runtime: "docker",
         plan: config.plan || "free",
         region: config.region || "oregon",
-        dockerfilePath: "./Dockerfile",
+        dockerfilePath: "./Dockerfile.render",
         dockerContext: ".",
       },
       envVars: Object.entries(config.env).map(([key, value]) => ({ key, value })),
