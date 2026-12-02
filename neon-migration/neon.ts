@@ -18,7 +18,7 @@ export default defineConfig({
           required: true,
         },
         OMNIROUTE_MIGRATION_MAX_BYTES: {
-          value: process.env.OMNIROUTE_MIGRATION_MAX_BYTES ?? "4294967296",
+          value: process.env.OMNIROUTE_MIGRATION_MAX_BYTES ?? String(128 * 1024 * 1024),
           required: true,
         },
         OMNIROUTE_MIGRATION_MAX_JSON_BYTES: {
