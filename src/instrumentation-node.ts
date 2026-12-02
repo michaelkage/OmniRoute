@@ -961,8 +961,13 @@ export async function registerNodejs(): Promise<void> {
   if (!isBackgroundServicesDisabled()) {
     // Warm the model catalog's durable, apiKey-independent sub-caches at
     // startup — see warmModelCatalogCache() for why the top-level Response
-    // cache alone doesn't deliver this. Fire-and-forget, non-fatal.
-    void warmModelCatalogCache();
+    // cache alone doesn't deliver this. Free instances can defer this optional
+    // allocation until the first real catalog request.
+    if (process.env.OMNIROUTE_DISABLE_STARTUP_MODEL_CATALOG_WARMUP !== "1") {
+      void warmModelCatalogCache();
+    } else {
+      console.log("[STARTUP] Eager model catalog warmup disabled by environment");
+    }
 
     // All services are independent — run in parallel for faster cold start.
     await Promise.allSettled([
