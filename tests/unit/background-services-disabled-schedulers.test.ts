@@ -182,14 +182,15 @@ test("credential health check honours the flag outside the test-process short-ci
 });
 
 
+
 test(
   "low-memory deployment mode disables optional background services without changing the normal default",
   () => {
-  assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_LOW_MEMORY_MODE: "1" }), true);
-  assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_LOW_MEMORY_MODE: "true" }), true);
-  assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_LOW_MEMORY_MODE: "yes" }), true);
-  assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_LOW_MEMORY_MODE: "0" }), false);
-  assert.equal(isBackgroundServicesDisabled({}), false);
+    assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_LOW_MEMORY_MODE: "1" }), true);
+    assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_LOW_MEMORY_MODE: "true" }), true);
+    assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_LOW_MEMORY_MODE: "yes" }), true);
+    assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_LOW_MEMORY_MODE: "0" }), false);
+    assert.equal(isBackgroundServicesDisabled({}), false);
     assert.equal(isBackgroundServicesDisabled({ OMNIROUTE_DISABLE_BACKGROUND_SERVICES: "on" }), true);
   }
 );
