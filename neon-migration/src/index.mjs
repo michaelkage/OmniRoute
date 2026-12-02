@@ -56,18 +56,6 @@ function corsHeaders(request) {
     Vary: "Origin",
   };
 }
-function validFormat(filename) {
-  const name = String(filename || "").toLowerCase();
-  if (/\.(db|sqlite|sqlite3)$/.test(name)) return "sqlite";
-  if (/\.json$/.test(name)) return "json";
-  return null;
-}
-function validDigest(value) {
-  return typeof value === "string" && /^[a-f0-9]{64}$/i.test(value);
-}
-function validId(value) {
-  return typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
-}
 async function ensureSchema() {
   if (!schemaReady) {
     schemaReady = pool.query(`
