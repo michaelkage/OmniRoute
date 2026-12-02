@@ -1,5 +1,7 @@
 const RENDER_API = "https://api.render.com/v1";
 const NEON_API = "https://console.neon.tech/api/v2";
+const SUPABASE_API = "https://api.supabase.com";
+const HOSTINGER_API = "https://developers.hostinger.com";
 
 async function providerRequest(base, token, path, options = {}) {
   const response = await fetch(new URL(`${base}${path}`), {
@@ -34,10 +36,19 @@ export async function validateProviderToken(provider, token) {
   }
   if (provider === "neon") {
     const data = await providerRequest(NEON_API, token, "/projects?limit=10");
-    const projects = data?.projects || [];
-    return { accountLabel: projects[0]?.name ? "Neon account" : "Neon account", resources: projects.length };
+    return { accountLabel: "Neon account", resources: (data?.projects || []).length };
   }
-  throw new Error("Unsupported provider. Supported providers are Render and Neon.");
+  if (provider === "supabase") {
+    const data = await providerRequest(SUPABASE_API, token, "/v1/projects");
+    const projects = Array.isArray(data) ? data : [];
+    return { accountLabel: "Supabase account", resources: projects.length };
+  }
+  if (provider === "hostinger") {
+    const data = await providerRequest(HOSTINGER_API, token, "/api/vps/v1/virtual-machines");
+    const machines = Array.isArray(data) ? data : data?.data || [];
+    return { accountLabel: "Hostinger account", resources: machines.length };
+  }
+  throw new Error("Unsupported provider. Supported providers are Render, Neon, Supabase and Hostinger VPS.");
 }
 
 export async function listProviderResources(provider, token) {
@@ -52,11 +63,21 @@ export async function listProviderResources(provider, token) {
   if (provider === "neon") {
     const data = await providerRequest(NEON_API, token, "/projects?limit=100");
     return (data.projects || []).map((project) => ({
-      id: project.id,
-      name: project.name || project.id,
-      region: project.region_id,
-      createdAt: project.created_at,
+      id: project.id, name: project.name || project.id, region: project.region_id, createdAt: project.created_at,
     }));
+  }
+  if (provider === "supabase") {
+    const data = await providerRequest(SUPABASE_API, token, "/v1/projects");
+    return (Array.isArray(data) ? data : []).map((project) => ({
+      id: project.ref || project.id, name: project.name || project.ref, region: project.region, status: project.status,
+    })).filter((project) => project.id);
+  }
+  if (provider === "hostinger") {
+    const data = await providerRequest(HOSTINGER_API, token, "/api/vps/v1/virtual-machines");
+    return (Array.isArray(data) ? data : data?.data || []).map((vm) => ({
+      id: String(vm.id), name: vm.hostname || vm.name || `VPS ${vm.id}`,
+      ipAddress: vm.ip_address || vm.ipAddress || null, state: vm.state || vm.status || "unknown",
+    })).filter((vm) => vm.id);
   }
   throw new Error("Unsupported provider.");
 }
