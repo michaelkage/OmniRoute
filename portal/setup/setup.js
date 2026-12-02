@@ -102,6 +102,19 @@ async function confirmPlan() {
     monitorDeployment(d.id);
   } catch(error) { status("deployStatus",error.message,"error"); $("confirm").disabled=false; }
 }
+async function enrollLocalAgent() {
+  const button=$("enrollLocal");
+  button.disabled=true;
+  try {
+    const result=await api("/api/agents/enrollments",{method:"POST",body:"{}"});
+    const command=`OMNIROUTE_CONTROL_PLANE_URL=${API} OMNIROUTE_AGENT_ENROLLMENT_CODE=${result.enrollmentCode} node provisioner/agent/runner.mjs`;
+    $("agentEnrollment").classList.remove("hidden");
+    $("agentEnrollment").innerHTML=`<strong>One-time code</strong><p><code>${escapeHtml(result.enrollmentCode)}</code></p><p>Expires: ${escapeHtml(new Date(result.expiresAt).toLocaleString())}</p><p>Run this on the target machine from the OmniRoute repository:</p><pre>${escapeHtml(command)}</pre><p>This release enrolls and monitors the device only. Remote deployment jobs remain disabled until the allow-listed local executor is completed.</p>`;
+  } catch(error) {
+    $("agentEnrollment").classList.remove("hidden");
+    $("agentEnrollment").textContent=error.message;
+  } finally { button.disabled=false; }
+}
 async function boot() {
   try {
     const result=await api("/api/me");
@@ -115,6 +128,7 @@ $("connectRender").addEventListener("click",()=>connect("render"));
 $("connectNeon").addEventListener("click",()=>connect("neon"));
 $("connectSupabase").addEventListener("click",()=>connect("supabase"));
 $("connectHostinger").addEventListener("click",()=>connect("hostinger"));
+$("enrollLocal").addEventListener("click",enrollLocalAgent);
 $("createNeon").addEventListener("change",event=>{$("newNeon").classList.toggle("hidden",!event.target.checked);$("existingNeon").classList.toggle("hidden",event.target.checked);});
 $("makePlan").addEventListener("click",createPlan);
 $("confirm").addEventListener("click",confirmPlan);
