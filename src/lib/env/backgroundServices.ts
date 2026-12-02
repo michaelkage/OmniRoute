@@ -10,9 +10,8 @@ const TRUTHY_ENV_VALUES = new Set(["1", "true", "yes", "on"]);
  * consistent policy.
  */
 export function isBackgroundServicesDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (TRUTHY_ENV_VALUES.has((env.OMNIROUTE_LOW_MEMORY_MODE ?? "").trim().toLowerCase())) {
-    return true;
-  }
+  const lowMemoryMode = (env.OMNIROUTE_LOW_MEMORY_MODE ?? "").trim().toLowerCase();
+  if (TRUTHY_ENV_VALUES.has(lowMemoryMode)) return true;
   const raw = env.OMNIROUTE_DISABLE_BACKGROUND_SERVICES;
   if (!raw) return false;
   return TRUTHY_ENV_VALUES.has(raw.trim().toLowerCase());
