@@ -333,6 +333,9 @@ export default {
       if (!headers["Access-Control-Allow-Origin"]) return new Response(null, { status: 403 });
       return new Response(null, { status: 204, headers });
     }
+    if (!SECRET || !/^[a-f0-9]{64}$/i.test(SECRET)) {
+      return json({ error: "Migration service secret is not configured correctly." }, 503, headers);
+    }
     if (!authorized(request)) return json({ error: "Unauthorized." }, 401, headers);
     try {
       const response = await route(request);
