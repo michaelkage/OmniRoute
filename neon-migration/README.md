@@ -1,6 +1,6 @@
 # OmniRoute remote migration API
 
-This is a dedicated Neon Function control plane. It stores migration metadata in Postgres and file bytes in the existing private `uploads` bucket. It does not modify OmniRoute's live SQLite database.
+This is a dedicated Neon Function control plane. It stores migration metadata in Postgres and file bytes in the dedicated private `omniroute-migrations` bucket; the existing `uploads` bucket is left untouched. It does not modify OmniRoute's live SQLite database.
 
 ## Security model
 
@@ -11,7 +11,7 @@ The API exposes only one logical installation (`primary`). Do not reuse this key
 ## Deploy
 
 1. Create a dedicated Neon branch for migration testing before using production.
-2. Confirm Object Storage is enabled and the private `uploads` bucket exists on that branch.
+2. Confirm Object Storage is enabled; `neon deploy` creates the dedicated private `omniroute-migrations` bucket on that branch without modifying the existing `uploads` bucket.
 3. From this directory, install dependencies and use Neon CLI 4.21 or newer (required for `neon.ts` Function Triggers):
    ```sh
    npm install
