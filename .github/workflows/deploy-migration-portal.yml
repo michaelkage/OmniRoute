@@ -33,7 +33,11 @@ jobs:
           test -s portal/styles.css
           node --check portal/app.js
           node --check portal/sha256.js
+          node --check portal/neon-url.js
+          node --test portal/neon-url.test.mjs
           node --test portal/sha256.test.mjs
+          node --check portal/neon-url.js
+          node --test portal/neon-url.test.mjs
           node --check neon-migration/src/index.mjs
           node --test neon-migration/test/*.test.mjs
       - name: Configure Pages
