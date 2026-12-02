@@ -37,8 +37,8 @@ local checkout, shell session, or hand-written environment configuration is requ
 - Production host binding and the writable SQLite data directory.
 - A 192 MiB Node.js heap target and four concurrent upstream connections to leave
   cgroup headroom for native SQLite, Next.js runtime allocations and child processes.
-- Optional background schedulers and eager model-catalog warmup disabled on the Free
-  profile. Request-path features remain available and initialize on demand.
+- Eager model-catalog cache warmup disabled on the Free profile. Background schedulers,
+  credential refresh, memory backends and backup scheduling remain enabled.
 - Neon snapshot persistence, a 10-minute snapshot interval, and three retained snapshots.
 - A 64 MiB SQLite snapshot ceiling and a 64 MiB helper V8 heap target.
 - Generated JWT, API-key and initial dashboard-password secrets.
@@ -88,7 +88,7 @@ changes.
 | Snapshot refuses the database size | The current safety ceiling is 64 MiB; do not raise it without validating cold-start restore memory |
 | Service loses data after restart | Confirm Neon snapshots are succeeding; the Render Free filesystem is not durable |
 | Service reaches its memory limit | Keep the 192 MiB heap target and four-connection cap; inspect memory during snapshots before changing either |
-| Optional background jobs are absent | This is intentional on the Free profile; remove `OMNIROUTE_DISABLE_BACKGROUND_SERVICES` only on a host with measured memory headroom |
+| Model catalog first request is slower after boot | The Free profile skips eager catalog warmup; the cache is populated by normal requests |
 
 ## Other hosting
 
