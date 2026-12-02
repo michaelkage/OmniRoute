@@ -47,3 +47,50 @@ jobs:
             neon-migration/dist/omnimigrate.zip.b64
           if-no-files-found: error
           retention-days: 2
+
+      - name: Configure and verify disposable migration bucket CORS
+        working-directory: neon-migration
+        env:
+          AWS_ENDPOINT_URL_S3: https://br-muddy-meadow-be995guo.storage.c-9.us-east-2.aws.neon.tech
+          AWS_REGION: us-east-2
+          AWS_ACCESS_KEY_ID: ${{ secrets.NEON_STORAGE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.NEON_STORAGE_SECRET_ACCESS_KEY }}
+          OMNIROUTE_MIGRATION_PORTAL_ORIGIN: https://michaelkage.github.io
+        run: |
+          set -euo pipefail
+          if [ -z "${AWS_ACCESS_KEY_ID}" ] || [ -z "${AWS_SECRET_ACCESS_KEY}" ]; then
+            echo "::error::Set NEON_STORAGE_ACCESS_KEY_ID and NEON_STORAGE_SECRET_ACCESS_KEY repository secrets."
+            exit 1
+          fi
+          npm run configure-cors
+
+      - name: Deploy Function to disposable Neon branch
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: wild-hall-87739457
+          NEON_BRANCH_ID: br-muddy-meadow-be995guo
+        run: |
+          set -euo pipefail
+          if [ -z "${NEON_API_KEY}" ]; then
+            echo "::error::Set the NEON_API_KEY repository secret."
+            exit 1
+          fi
+          deployment_url="https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}/branches/${NEON_BRANCH_ID}/functions/omnimigrate/deployments"
+          curl --fail-with-body --silent --show-error --request POST \
+            --header "Authorization: Bearer ${NEON_API_KEY}" \
+            --form "zip=@neon-migration/dist/omnimigrate.zip;type=application/zip" \
+            --form "runtime=nodejs24" \
+            "${deployment_url}"
+          function_url="https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}/branches/${NEON_BRANCH_ID}/functions/omnimigrate"
+          for attempt in $(seq 1 40); do
+            response="$(curl --fail-with-body --silent --show-error \
+              --header "Authorization: Bearer ${NEON_API_KEY}" "${function_url}")"
+            status="$(printf '%s' "${response}" | jq -r '.current_deployment.status // .active_deployment.status // empty')"
+            case "${status}" in
+              completed) echo "Neon Function deployment completed."; exit 0 ;;
+              failed) printf '%s\n' "${response}" | jq .; echo "::error::Neon Function deployment failed."; exit 1 ;;
+            esac
+            sleep 3
+          done
+          echo "::error::Timed out waiting for Neon Function deployment."
+          exit 1
