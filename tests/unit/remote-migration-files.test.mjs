@@ -32,7 +32,7 @@ test("records and verifies an installed SQLite migration marker", async () => {
   const f = fixture();
   try {
     const bytes = Buffer.from("sqlite-migration-fixture");
-    const claim = claimFor("migration-1", "sqlite", bytes);
+    const claim = claimFor("123e4567-e89b-42d3-a456-426614174001", "sqlite", bytes);
     const temp = path.join(f.dir, "upload.tmp");
     const sqlite = path.join(f.dir, "storage.sqlite");
     const json = path.join(f.dir, "db.json");
@@ -51,7 +51,7 @@ test("recognizes JSON after OmniRoute renames it to its preserved backup", async
   const f = fixture();
   try {
     const bytes = Buffer.from('{"providerConnections":[{"id":"one"}]}');
-    const claim = claimFor("migration-2", "json", bytes);
+    const claim = claimFor("123e4567-e89b-42d3-a456-426614174002", "json", bytes);
     const migrated = path.join(f.dir, "db.json.migrated");
     fs.writeFileSync(migrated, bytes, { mode: 0o600 });
     writeMigrationMarker(f.dir, claim);
@@ -70,7 +70,7 @@ test("rejects modified files and mismatched markers", async () => {
   const f = fixture();
   try {
     const bytes = Buffer.from("original");
-    const claim = claimFor("migration-3", "sqlite", bytes);
+    const claim = claimFor("123e4567-e89b-42d3-a456-426614174003", "sqlite", bytes);
     const sqlite = path.join(f.dir, "storage.sqlite");
     fs.writeFileSync(sqlite, "modified");
     writeMigrationMarker(f.dir, claim);
@@ -91,7 +91,7 @@ test("rejects modified files and mismatched markers", async () => {
   }
 });
 
-test("atomic installation never overwrites an existing database", () => {
+test("rejects path-traversal migration identifiers", () => {\n  const f = fixture();\n  try { assert.throws(() => migrationMarkerPath(f.dir, "../../outside"), /Invalid remote migration identifier/); } finally { f.cleanup(); }\n});\n\ntest("atomic installation never overwrites an existing database", () => {
   const f = fixture();
   try {
     const target = path.join(f.dir, "storage.sqlite");
