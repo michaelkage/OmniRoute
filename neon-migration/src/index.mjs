@@ -189,6 +189,41 @@ async function route(request) {
     }, 201);
   }
 
+  const purgeMatch = path.match(/^\/v1\/admin\/migrations\/([0-9a-f-]{36})\/purge$/i);
+  if (request.method === "POST" && purgeMatch) {
+    const id = purgeMatch[1];
+    if (!validId(id)) return json({ error: "Not found." }, 404);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const selected = await client.query(
+        "SELECT object_key, state FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 FOR UPDATE",
+        [id, installationId],
+      );
+      const migration = selected.rows[0];
+      if (!migration) {
+        await client.query("ROLLBACK");
+        return json({ error: "Not found." }, 404);
+      }
+      if (migration.state !== "completed") {
+        await client.query("ROLLBACK");
+        return json({ error: "Only completed migrations can be purged." }, 409);
+      }
+      await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: migration.object_key }));
+      await client.query(
+        "DELETE FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 AND state='completed'",
+        [id, installationId],
+      );
+      await client.query("COMMIT");
+      return json({ id, state: "purged" });
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   const match = path.match(/^\/v1\/migrations\/([0-9a-f-]{36})(?:\/(finalize|status|claim|renew|complete|fail))?$/i);
   if (!match) return json({ error: "Not found." }, 404);
   const [, id, action] = match;
