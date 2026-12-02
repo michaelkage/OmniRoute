@@ -1,0 +1,43 @@
+name: Deployment control plane validation
+
+on:
+  push:
+    branches: [feat/self-service-deployment-provisioner]
+    paths:
+      - "provisioner/**"
+      - "portal/setup/**"
+      - ".github/workflows/provisioner-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: provisioner-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  control-plane:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: provisioner/package.json
+      - name: Install control-plane dependencies
+        working-directory: provisioner
+        run: npm install --no-audit --no-fund
+      - name: Check source syntax
+        working-directory: provisioner
+        run: npm run check
+      - name: Test credential vault and provider contracts
+        working-directory: provisioner
+        run: npm test
+      - name: Check static setup portal
+        run: |
+          node --check portal/setup/setup.js
+          test -s portal/setup/index.html
+          test -s portal/setup/setup.css
