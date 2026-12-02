@@ -59,8 +59,11 @@ async function createRealSqlite() {
     assert(bytes.length >= 4096, "Generated SQLite database is below the migration minimum size.");
     return bytes;
   } finally {
+    const exited = child.exitCode !== null || child.signalCode !== null
+      ? Promise.resolve()
+      : new Promise((resolve) => child.once("exit", resolve));
     child.kill("SIGTERM");
-    await new Promise((resolve) => child.once("exit", resolve));
+    await exited;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
