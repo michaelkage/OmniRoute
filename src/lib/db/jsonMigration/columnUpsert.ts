@@ -13,7 +13,7 @@ import { toCamelCase } from "../caseMapping";
 export type ColumnValues = Record<string, unknown>;
 type JsonRecord = Record<string, unknown>;
 
-export type JsonImportTable = "api_keys" | "provider_connections";
+export type JsonImportTable = "api_keys" | "provider_connections" | "provider_nodes";
 
 const SAFE_IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 
