@@ -2,6 +2,12 @@ name: Render import, Neon recovery, and deployment validation
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/neon-migration-cors-isolation
+    paths:
+      - "neon-migration/**"
+      - ".github/workflows/render-deployment-validation.yml"
   pull_request:
     branches:
       - feature/render-free-deployment
