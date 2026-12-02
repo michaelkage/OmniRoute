@@ -1701,8 +1701,15 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
 
       // 2. Provider Nodes
       const insertNode = db.prepare(`
-        INSERT OR REPLACE INTO provider_nodes (id, type, name, prefix, api_type, base_url, created_at, updated_at)
-        VALUES (@id, @type, @name, @prefix, @apiType, @baseUrl, @createdAt, @updatedAt)
+        INSERT OR REPLACE INTO provider_nodes (
+          id, type, name, prefix, api_type, base_url, chat_path, models_path,
+          icon_url, custom_headers_json, custom_json_config_json,
+          daily_quota_reset_timezone, daily_quota_reset_hour, created_at, updated_at
+        ) VALUES (
+          @id, @type, @name, @prefix, @apiType, @baseUrl, @chatPath, @modelsPath,
+          @iconUrl, @customHeadersJson, @customJsonConfigJson,
+          @dailyQuotaResetTimezone, @dailyQuotaResetHour, @createdAt, @updatedAt
+        )
       `);
       for (const node of backup.providerNodes || []) {
         insertNode.run({
@@ -1712,6 +1719,13 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
           prefix: node.prefix || null,
           apiType: node.apiType || null,
           baseUrl: node.baseUrl || null,
+          chatPath: node.chatPath || null,
+          modelsPath: node.modelsPath || null,
+          iconUrl: node.iconUrl || null,
+          customHeadersJson: node.customHeadersJson || (node.customHeaders ? JSON.stringify(node.customHeaders) : null),
+          customJsonConfigJson: node.customJsonConfigJson || (node.customJsonConfig ? JSON.stringify(node.customJsonConfig) : null),
+          dailyQuotaResetTimezone: node.dailyQuotaResetTimezone || null,
+          dailyQuotaResetHour: node.dailyQuotaResetHour ?? null,
           createdAt: node.createdAt || new Date().toISOString(),
           updatedAt: node.updatedAt || new Date().toISOString(),
         });
