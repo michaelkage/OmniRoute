@@ -31,7 +31,7 @@ This is deliberately a single-owner trust boundary, not a reusable public multi-
 ## Formats and validation
 
 - SQLite: accept .db, .sqlite, and .sqlite3. Render verifies byte length and SHA-256, runs PRAGMA integrity_check, and checks the required OmniRoute tables before installation.
-- JSON: accept .json. Render verifies byte length and SHA-256, parses the JSON, and checks the legacy OmniRoute data fields before staging it as DATA_DIR/db.json. OmniRoute's existing startup migration converts that file into SQLite and preserves the original as db.json.migrated.
+- JSON: accept .json up to 32 MiB on the Render Free profile. The existing legacy importer parses the entire document in memory, so larger JSON exports are rejected and must be converted/exported as SQLite. Render verifies byte length and SHA-256, parses the JSON, and checks the legacy OmniRoute data fields before staging it as DATA_DIR/db.json. OmniRoute's existing startup migration converts that file into SQLite and preserves the original as db.json.migrated.
 
 The portal computes SHA-256 incrementally from the File stream; it does not load the complete database into browser memory. The API verifies uploaded object length and signed metadata at finalize. The Render bootstrap independently verifies the actual downloaded bytes. A browser-supplied checksum is only a declaration until Render has verified the downloaded object.
 
