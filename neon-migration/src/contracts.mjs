@@ -20,9 +20,13 @@ export function validId(value) {
   return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
+export function validMigrationSecret(secret) {
+  return typeof secret === "string" && /^[a-f0-9]{64}$/i.test(secret);
+}
+
 export function matchesBearerSecret(token, secret) {
-  if (typeof token !== "string" || typeof secret !== "string" ||
-      token.length < 32 || token.length > 512 || secret.length < 32) return false;
+  if (typeof token !== "string" || !/^[a-f0-9]{64}$/i.test(token) ||
+      !validMigrationSecret(secret)) return false;
   const expected = createHash("sha256").update(secret).digest();
   const supplied = createHash("sha256").update(token).digest();
   return timingSafeEqual(expected, supplied);
