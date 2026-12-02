@@ -64,7 +64,7 @@ async function createPlan() {
     const result=await api("/api/deployments/plan",{method:"POST",body:JSON.stringify(body)});
     plan=result.plan;
     $("plan").classList.remove("hidden");
-    $("plan").innerHTML=`<strong>Review before approval</strong><ul>${plan.actions.map(a=>`<li><b>${escapeHtml(a.action)}</b> ${escapeHtml(a.provider)}: ${escapeHtml(a.resource)}</li>`).join("")}</ul><p>Permissions: ${plan.permissions.map(escapeHtml).join("; ")}</p><p>Expires: ${escapeHtml(new Date(plan.expiresAt).toLocaleString())}</p><p>No existing database or service will be deleted.</p>`;
+    $("plan").innerHTML=`<strong>Review before approval</strong><ul>${plan.actions.map(a=>`<li><b>${escapeHtml(a.action)}</b> ${escapeHtml(a.provider)}: ${escapeHtml(a.resource)}</li>`).join("")}</ul><p>Permissions: ${plan.permissions.map(escapeHtml).join("; ")}</p><p class="warning">Limitations: ${(plan.limitations||[]).map(escapeHtml).join("; ")}</p><p>Expires: ${escapeHtml(new Date(plan.expiresAt).toLocaleString())}</p><p>No existing database or service will be deleted.</p>`;
     $("confirm").classList.remove("hidden");
     status("deployStatus","Plan ready. Review the actions and permissions, then explicitly approve.");
   } catch(error) { status("deployStatus",error.message,"error"); }
