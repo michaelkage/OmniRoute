@@ -15,7 +15,7 @@ import { parsePositiveInteger, validFormat, validDigest, validId, matchesBearerS
 const SECRET = process.env.OMNIROUTE_MIGRATION_SECRET;
 const PORTAL_ORIGIN = process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN;
 const BUCKET = process.env.OMNIROUTE_MIGRATION_BUCKET || "uploads";
-const MAX_BYTES = Math.min(parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 4 * 1024 ** 3), 4 * 1024 ** 3);
+const MAX_BYTES = Math.min(parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 128 * 1024 ** 2), 128 * 1024 ** 2);
 const MAX_JSON_BYTES = Math.min(parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_JSON_BYTES, 8 * 1024 ** 2), 8 * 1024 ** 2);
 const URL_TTL_SECONDS = 3600;
 const CLAIM_LEASE_SECONDS = 900;
