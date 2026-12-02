@@ -13,6 +13,7 @@ on:
     branches:
       - feature/render-free-deployment
       - feat/remote-database-migration
+      - fix/neon-migration-cors-isolation
     paths:
       - "src/app/api/db-backups/import/**"
       - "src/lib/neonPersistence.ts"
