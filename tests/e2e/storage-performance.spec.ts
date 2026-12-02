@@ -43,5 +43,23 @@ test(
     expect(serverErrors, "Storage-related APIs must not return 5xx").toEqual([]);
     expect(storageHealth.status).toBe(200);
     expect(storageHealth.body?.driver).toBe("sqlite");
+
+    const concurrentStartedAt = Date.now();
+    const concurrentStatuses = await page.evaluate(async () => {
+      const responses = await Promise.all(
+        Array.from({ length: 16 }, () =>
+          fetch("/api/storage/health", {
+            credentials: "include",
+            cache: "no-store",
+          })
+        )
+      );
+      return responses.map((response) => response.status);
+    });
+    const concurrentElapsedMs = Date.now() - concurrentStartedAt;
+    expect(concurrentStatuses).toEqual(Array(16).fill(200));
+    expect(concurrentElapsedMs, "concurrent Storage health requests should remain responsive").toBeLessThan(
+      15_000
+    );
   }
 );
