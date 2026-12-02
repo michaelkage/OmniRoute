@@ -7,6 +7,12 @@ on:
       - "neon-migration/**"
       - ".github/workflows/build-neon-migration-bundle.yml"
   workflow_dispatch:
+    inputs:
+      deploy_to_disposable_neon:
+        description: "Deploy this bundle to the disposable OmniRoute Neon branch"
+        required: false
+        type: boolean
+        default: false
   pull_request:
     branches: [feat/remote-database-migration, fix/neon-migration-cors-isolation]
     paths:
@@ -52,3 +58,41 @@ jobs:
             neon-migration/dist/omnimigrate.zip.b64
           if-no-files-found: error
           retention-days: 2
+      - name: Deploy to disposable Neon branch
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_disposable_neon }}
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: wild-hall-87739457
+          NEON_BRANCH_ID: br-muddy-meadow-be995guo
+        run: |
+          set -euo pipefail
+          if [ -z "${NEON_API_KEY}" ]; then
+            echo "::error::Set the NEON_API_KEY repository secret before enabling disposable Neon deployment."
+            exit 1
+          fi
+          deployment_url="https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}/branches/${NEON_BRANCH_ID}/functions/omnimigrate/deployments"
+          curl --fail-with-body --silent --show-error --request POST \
+            --header "Authorization: Bearer ${NEON_API_KEY}" \
+            --form "zip=@neon-migration/dist/omnimigrate.zip;type=application/zip" \
+            --form "runtime=nodejs24" \
+            "${deployment_url}"
+          function_url="https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}/branches/${NEON_BRANCH_ID}/functions/omnimigrate"
+          for attempt in $(seq 1 40); do
+            response="$(curl --fail-with-body --silent --show-error \
+              --header "Authorization: Bearer ${NEON_API_KEY}" "${function_url}")"
+            status="$(printf '%s' "${response}" | jq -r '.current_deployment.status // .active_deployment.status // empty')"
+            case "${status}" in
+              completed)
+                echo "Neon Function deployment completed."
+                exit 0
+                ;;
+              failed)
+                printf '%s\n' "${response}" | jq .
+                echo "::error::Neon Function deployment failed."
+                exit 1
+                ;;
+            esac
+            sleep 3
+          done
+          echo "::error::Timed out waiting for Neon Function deployment."
+          exit 1
