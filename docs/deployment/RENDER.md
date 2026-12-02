@@ -77,7 +77,7 @@ to `sqlite3` or renamed to a SQLite extension.
 
 The remote migration implementation is committed behind an explicit opt-in; it is not
 enabled on the production Render service. The GitHub Pages portal uploads SQLite or JSON
-exports directly to the private Neon uploads bucket through one-hour presigned URLs. The
+exports directly to the dedicated private Neon `omniroute-migrations` bucket through one-hour presigned URLs. The
 Neon Function keeps migration metadata in Postgres, enforces the single-installation secret,
 and issues renewable restore leases. Render streams and verifies the selected object before
 atomically staging SQLite as storage.sqlite or JSON as db.json. The existing JSON-to-SQLite
