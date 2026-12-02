@@ -321,7 +321,7 @@ async function snapshot() {
     const encodedBytes = await uploadSnapshotDump(temp);
     log("snapshot.upload.complete", "success", { encodedBytes, encodedSize: formatBytes(encodedBytes) });
     cleanupSnapshots();
-    log("snapshot.complete", "success", { durationMs: Date.now() - startedAt, sqliteSize: formatBytes(sqliteBytes), compressedPayload: formatBytes(encodedBytes), retention });
+    log("snapshot.complete", "success", { durationMs: Date.now() - startedAt, sqliteSize: formatBytes(sqliteBytes), compressedPayload: formatBytes(encodedBytes), retention: RETENTION });
   } finally {
     if (temp) fs.rmSync(temp, { force: true });
   }
