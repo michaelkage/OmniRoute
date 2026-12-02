@@ -42,10 +42,7 @@ import {
 } from "../usage/callLogArtifacts";
 import { migrateLegacyEncryptedString } from "./encryption";
 import { validateLegacyJsonBackup } from "./legacyJsonBackup";
-import { getApiKeyImportColumns, importApiKeyRecord } from "./jsonMigration/apiKeysImport";
-import { importProviderConnectionRecord } from "./jsonMigration/connectionsImport";
-import { importProviderNodeRecord } from "./jsonMigration/providerNodesImport";
-import { getTableColumns as getJsonImportTableColumns } from "./jsonMigration/columnUpsert";
+import { runJsonMigration, type LegacyJsonData } from "./jsonMigration";
 import { invalidateDbCache } from "./readCache";
 import { rowToCamel } from "./caseMapping";
 import { isAutomatedTestProcess } from "@/shared/utils/testProcess";
@@ -1616,140 +1613,10 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
       `[DB] Migrating db.json → SQLite (${connCount} connections, ${nodeCount} nodes, ${keyCount} keys, ${comboCount} combos, ${teamCount} teams)...`
     );
 
-    const migrate = db.transaction(() => {
-      // 1. Provider Connections
-      const connectionColumns = getJsonImportTableColumns(db, "provider_connections");
-      for (const conn of backup.providerConnections || []) {
-        importProviderConnectionRecord(db, connectionColumns, conn);
-      }
-
-      // 2. Provider Nodes
-      const providerNodeColumns = getJsonImportTableColumns(db, "provider_nodes");
-      for (const node of backup.providerNodes || []) {
-        importProviderNodeRecord(db, providerNodeColumns, node);
-      }
-
-      // 3. Key-Value pairs
-      const insertKv = db.prepare(
-        "INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES (?, ?, ?)"
-      );
-
-      for (const [alias, model] of Object.entries(backup.modelAliases || {})) {
-        insertKv.run("modelAliases", alias, JSON.stringify(model));
-      }
-      for (const [toolName, mappings] of Object.entries(backup.mitmAlias || {})) {
-        insertKv.run("mitmAlias", toolName, JSON.stringify(mappings));
-      }
-      for (const [key, value] of Object.entries(backup.settings || {})) {
-        insertKv.run("settings", key, JSON.stringify(value));
-      }
-      for (const [provider, models] of Object.entries(backup.pricing || {})) {
-        insertKv.run("pricing", provider, JSON.stringify(models));
-      }
-      for (const [providerId, models] of Object.entries(backup.customModels || {})) {
-        insertKv.run("customModels", providerId, JSON.stringify(models));
-      }
-      if (backup.proxyConfig) {
-        insertKv.run("proxyConfig", "global", JSON.stringify(backup.proxyConfig.global || null));
-        insertKv.run("proxyConfig", "providers", JSON.stringify(backup.proxyConfig.providers || {}));
-        insertKv.run("proxyConfig", "combos", JSON.stringify(backup.proxyConfig.combos || {}));
-        insertKv.run("proxyConfig", "keys", JSON.stringify(backup.proxyConfig.keys || {}));
-      }
-
-      // 4. Combos
-      const insertCombo = db.prepare(`
-        INSERT OR REPLACE INTO combos (id, name, data, sort_order, created_at, updated_at)
-        VALUES (@id, @name, @data, @sortOrder, @createdAt, @updatedAt)
-      `);
-      for (const [index, combo] of (backup.combos || []).entries()) {
-        const normalizedCombo = {
-          ...combo,
-          sortOrder: typeof combo.sortOrder === "number" ? combo.sortOrder : index + 1,
-        };
-        insertCombo.run({
-          id: normalizedCombo.id,
-          name: normalizedCombo.name,
-          data: JSON.stringify(normalizedCombo),
-          sortOrder: normalizedCombo.sortOrder,
-          createdAt: normalizedCombo.createdAt || new Date().toISOString(),
-          updatedAt: normalizedCombo.updatedAt || new Date().toISOString(),
-        });
-      }
-      const apiKeyColumns = getApiKeyImportColumns(db);
-      for (const apiKey of backup.apiKeys || []) {
-        importApiKeyRecord(db, apiKeyColumns, apiKey);
-      }
-
-      const insertBackupRows = (
-        table:
-          | "teams"
-          | "api_key_billing_team_history"
-          | "usage_history"
-          | "daily_team_usage_summary"
-          | "domain_cost_history"
-          | "domain_budgets",
-        rows: Record<string, unknown>[],
-      ) => {
-        if (!rows.length) return;
-        const tableInfo = db.pragma(`table_info(${table})`) as Array<{ name: string }>;
-        if (!tableInfo.length) throw new Error(`Required backup table "${table}" is unavailable.`);
-        const allowedColumns = new Set(tableInfo.map((column) => column.name));
-        const statements = new Map<string, PreparedStatement>();
-
-        for (const row of rows) {
-          const entries = Object.entries(row).filter(
-            ([key, value]) => allowedColumns.has(key) && value !== undefined,
-          );
-          if (!entries.length) continue;
-          const names = entries.map(([key]) => key);
-          const signature = names.join("\u0000");
-          let statement = statements.get(signature);
-          if (!statement) {
-            const columns = names.map((name) => `"${name.replace(/"/g, '""')}"`).join(", ");
-            const placeholders = names.map(() => "?").join(", ");
-            statement = db.prepare(
-              `INSERT OR REPLACE INTO "${table}" (${columns}) VALUES (${placeholders})`,
-            );
-            statements.set(signature, statement);
-          }
-          statement.run(...entries.map(([, value]) => value));
-        }
-      };
-
-      const nowIso = new Date().toISOString();
-      insertBackupRows(
-        "teams",
-        (backup.teams || []).map((team: Record<string, any>) => ({
-          id: team.id,
-          name: team.name,
-          description: team.description ?? "",
-          status: team.status ?? "active",
-          max_budget_usd: team.maxBudgetUsd ?? null,
-          budget_duration: team.budgetDuration ?? null,
-          budget_reset_at: team.budgetResetAt ?? null,
-          created_at: team.createdAt ?? nowIso,
-          updated_at: team.updatedAt ?? nowIso,
-          archived_at: team.archivedAt ?? null,
-        })),
-      );
-      insertBackupRows(
-        "api_key_billing_team_history",
-        (backup.apiKeyBillingTeamHistory || []).map((binding: Record<string, any>) => ({
-          id: binding.id,
-          api_key_id: binding.apiKeyId,
-          team_id: binding.teamId,
-          valid_from: binding.validFrom,
-          valid_to: binding.validTo ?? null,
-          created_at: binding.createdAt ?? nowIso,
-        })),
-      );
-      insertBackupRows("usage_history", backup.usageHistory || []);
-      insertBackupRows("daily_team_usage_summary", backup.dailyTeamUsageSummary || []);
-      insertBackupRows("domain_cost_history", backup.domainCostHistory || []);
-      insertBackupRows("domain_budgets", backup.domainBudgets || []);
-    });
-
-    migrate();
+    const importCounts = runJsonMigration(db, backup as LegacyJsonData);
+    console.log(
+      `[DB] JSON restore complete: ${importCounts.connections} connections, ${importCounts.nodes} nodes, ${importCounts.apiKeys} keys, ${importCounts.teams} teams, ${importCounts.usageHistory} usage rows.`
+    );
 
     const migratedPath = jsonPath + ".migrated";
     fs.renameSync(jsonPath, migratedPath);
