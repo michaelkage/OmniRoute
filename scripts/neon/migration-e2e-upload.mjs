@@ -114,7 +114,8 @@ async function reclaim(id) {
 }
 
 async function main() {
-  if (process.env.OMNIROUTE_E2E_RECLAIM_ID) return reclaim(process.env.OMNIROUTE_E2E_RECLAIM_ID);\n  if (process.argv[2] === "--reclaim") return reclaim(process.argv[3]);
+  if (process.env.OMNIROUTE_E2E_RECLAIM_ID) return reclaim(process.env.OMNIROUTE_E2E_RECLAIM_ID);
+  if (process.argv[2] === "--reclaim") return reclaim(process.argv[3]);
   const sqlite = await createRealSqlite();
   const sqliteResult = await uploadAndFinalize("omniroute-e2e.sqlite", sqlite);
   assert(sqliteResult.finalizeStatus === 200 && sqliteResult.finalized.state === "ready", "SQLite upload did not finalize.");
