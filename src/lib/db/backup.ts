@@ -22,12 +22,7 @@ import {
   pruneBackupDirectory,
   resolveDbBackupRetention,
 } from "./backupRetention";
-import {
-  getDbBackupMaxFiles,
-  getDbBackupRetentionDays,
-  setDbBackupMaxFiles,
-  setDbBackupRetentionDays,
-} from "./backupSettings";
+import { getDbBackupMaxFiles, getDbBackupRetentionDays } from "./backupSettings";
 export {
   getDbBackupMaxFiles,
   getDbBackupRetentionDays,
