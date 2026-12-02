@@ -166,7 +166,7 @@ async function route(req, res) {
   if (url.pathname === "/api/connections" && req.method === "POST") {
     const body = await readJson(req);
     const provider = body.provider;
-    if (!["render", "neon"].includes(provider)) return json(res, 400, { error: "Provider must be render or neon." });
+    if (!["render", "neon", "supabase", "hostinger"].includes(provider)) return json(res, 400, { error: "Unsupported provider." });
     const validated = await validateProviderToken(provider, body.apiToken);
     const envelope = encryptSecret(body.apiToken);
     const saved = await pool.query(
