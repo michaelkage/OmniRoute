@@ -26,7 +26,7 @@ await s3.send(new PutBucketCorsCommand({
     CORSRules: [{
       AllowedOrigins: [origin],
       AllowedMethods: ["PUT", "GET", "HEAD"],
-      AllowedHeaders: ["content-type", "x-amz-meta-sha256", "x-amz-meta-migrationid"],
+      AllowedHeaders: ["*"],
       ExposeHeaders: ["ETag"],
       MaxAgeSeconds: 3600,
     }],
