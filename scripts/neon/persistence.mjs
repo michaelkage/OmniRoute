@@ -3,15 +3,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { Transform, Writable } from "node:stream";
+import { Readable, Transform, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip, createGunzip } from "node:zlib";
 import { pathToFileURL } from "node:url";
+import { formatBytes, logOps } from "./ops-logger.mjs";
 
 const TABLE = "omniroute_sqlite_snapshots";
 const HARD_MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
 const DEFAULT_MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
 const MAX_BUFFER = HARD_MAX_SNAPSHOT_BYTES * 2;
+const log = (event, level = "info", details = {}) => logOps("NEON-PERSISTENCE", event, details, level);
 
 export function parseRetention(value) {
   const parsed = Number(value);
@@ -306,15 +308,20 @@ async function uploadSnapshotDump(sqliteFile) {
   }
 }
 async function snapshot() {
+  const startedAt = Date.now();
+  log("snapshot.begin", "progress", { dataDir: DATA_DIR, maxSnapshotBytes: MAX_SNAPSHOT_BYTES, maxSnapshotSize: formatBytes(MAX_SNAPSHOT_BYTES), retention: RETENTION });
   assertEnabled();
   assertTooling();
   ensureTable();
   let temp;
   try {
     temp = createSqliteBackup();
+    const sqliteBytes = fs.statSync(temp).size;
+    log("snapshot.sqlite.backup.ready", "success", { sqliteBytes, sqliteSize: formatBytes(sqliteBytes) });
     const encodedBytes = await uploadSnapshotDump(temp);
+    log("snapshot.upload.complete", "success", { encodedBytes, encodedSize: formatBytes(encodedBytes) });
     cleanupSnapshots();
-    console.log("[NEON] snapshot saved (" + Math.round(encodedBytes / 1024) + " KiB compressed payload; SQLite limit " + MAX_SNAPSHOT_BYTES + " bytes)");
+    log("snapshot.complete", "success", { durationMs: Date.now() - startedAt, sqliteSize: formatBytes(sqliteBytes), compressedPayload: formatBytes(encodedBytes), retention: RETENTION });
   } finally {
     if (temp) fs.rmSync(temp, { force: true });
   }
@@ -324,6 +331,21 @@ async function snapshot() {
 function fsyncFile(filePath) {
   const fd = fs.openSync(filePath, "r+");
   try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+}
+
+/** Return a readable containing the first chunk and the remaining stream, or null for EOF. */
+export async function nonEmptyReadable(readable) {
+  const iterator = readable[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  if (first.done) return null;
+  return Readable.from((async function* () {
+    yield first.value;
+    while (true) {
+      const next = await iterator.next();
+      if (next.done) return;
+      yield next.value;
+    }
+  })());
 }
 
 /** Decode a streamed base64 COPY result without buffering the stored payload. */
@@ -346,15 +368,17 @@ export function createBase64Decoder() {
 }
 
 async function restore() {
+  const startedAt = Date.now();
+  log("restore.begin", "progress", { dataDir: DATA_DIR, maxExpandedBytes: formatBytes(256 * 1024 * 1024), maxSnapshotBytes: formatBytes(MAX_SNAPSHOT_BYTES) });
   assertEnabled();
   assertTooling();
   const LEGACY_JSON_FILE = path.join(DATA_DIR, "db.json");
   if (fs.existsSync(LEGACY_JSON_FILE)) {
-    console.log("[NEON] legacy JSON database exists; snapshot restore skipped so OmniRoute can migrate it to SQLite.");
+    log("restore.skipped.legacy-json-present", "warn", { reason: "existing db.json must be migrated by OmniRoute" });
     return false;
   }
   if (fs.existsSync(SQLITE_FILE)) {
-    console.log("[NEON] local SQLite database already exists; restore skipped.");
+    log("restore.skipped.local-sqlite-present", "info");
     return false;
   }
   for (const suffix of ["-wal", "-shm"]) {
@@ -387,8 +411,15 @@ async function restore() {
         callback(null, chunk);
       },
     });
+    const snapshotStream = await nonEmptyReadable(postgres.stdout);
+    if (!snapshotStream) {
+      await postgresDone;
+      log("restore.no-snapshot", "info", { durationMs: Date.now() - startedAt, action: "allow-first-time-sqlite-initialization" });
+      return false;
+    }
+    log("restore.snapshot.stream.received", "progress");
     await pipeline(
-      postgres.stdout,
+      snapshotStream,
       createBase64Decoder(),
       createGunzip(),
       expansionGuard,
@@ -397,9 +428,10 @@ async function restore() {
     await postgresDone;
 
     if (expandedBytes === 0) {
-      console.log("[NEON] no Neon snapshot exists; allowing first-time SQLite initialization.");
+      log("restore.no-snapshot", "info", { durationMs: Date.now() - startedAt, action: "allow-first-time-sqlite-initialization" });
       return false;
     }
+    log("restore.snapshot.decompressed", "success", { expandedBytes, expandedSize: formatBytes(expandedBytes), durationMs: Date.now() - startedAt });
 
     const sqlite = spawn("sqlite3", [tempDb], { stdio: ["pipe", "ignore", "pipe"] });
     const sqliteError = captureTail(sqlite.stderr);
@@ -414,22 +446,24 @@ async function restore() {
       throw error;
     }
 
+    log("restore.sqlite.integrity.begin", "progress", { databaseSize: formatBytes(fs.statSync(tempDb).size) });
     const integrity = command("sqlite3", [tempDb, "PRAGMA integrity_check;"]).trim();
     if (integrity !== "ok") throw new Error("Restored SQLite integrity check failed: " + integrity.slice(0, 500));
     assertSnapshotSize(tempDb, MAX_SNAPSHOT_BYTES);
+    log("restore.sqlite.integrity.passed", "success", { databaseSize: formatBytes(fs.statSync(tempDb).size) });
     fs.chmodSync(tempDb, 0o600);
     fsyncFile(tempDb);
     try {
       fs.linkSync(tempDb, SQLITE_FILE);
     } catch (error) {
       if (error?.code === "EEXIST") {
-        console.log("[NEON] another process created the local database; restore skipped.");
+        log("restore.race.local-database-won", "warn", { action: "preserved-existing-database" });
         return false;
       }
       throw error;
     }
     fsyncFile(SQLITE_FILE);
-    console.log("[NEON] restored and integrity-checked SQLite database from Neon.");
+    log("restore.complete", "success", { durationMs: Date.now() - startedAt, databaseSize: formatBytes(fs.statSync(SQLITE_FILE).size) });
     return true;
   } finally {
     if (postgres.exitCode === null && postgres.signalCode === null) postgres.kill("SIGTERM");
@@ -445,7 +479,7 @@ export async function runCli(commandName = process.argv[2] || "snapshot") {
   if (commandName === "ensure") {
     assertTooling();
     ensureTable();
-    console.log("[NEON] snapshot table is ready.");
+    log("snapshot.table.ready", "success", { table: TABLE });
   } else if (commandName === "snapshot") await snapshot();
   else if (commandName === "restore") await restore();
   else throw new Error("Unknown command: " + commandName);
@@ -454,7 +488,7 @@ export async function runCli(commandName = process.argv[2] || "snapshot") {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try { await runCli(); }
   catch (error) {
-    console.error("[NEON] " + (error instanceof Error ? error.message : String(error)));
+    log("operation.failed", "error", { command: process.argv[2] || "snapshot", error: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? error.stack : undefined });
     process.exitCode = 1;
   }
 }

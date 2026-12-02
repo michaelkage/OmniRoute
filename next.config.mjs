@@ -14,6 +14,7 @@ import {
 import { shouldBuildStandalone } from "./scripts/build/backendOnlyPages.mjs";
 import {
   filterKnownInfrastructureWarnings,
+  isCodexOptionalNativeRequireWarning,
   isNextIntlExtractorDynamicImportWarning,
 } from "./scripts/build/knownBuildWarnings.mjs";
 
@@ -330,6 +331,16 @@ const nextConfig = {
     "jsdom",
     "@ngrok/ngrok",
     "@huggingface/transformers",
+    // ONNX Runtime's Node binding performs platform/native-binary selection with
+    // runtime require() calls. Bundling those expressions into webpack server
+    // chunks emits Critical dependency warnings and can leave the native binding
+    // unresolved. Keep it as a Node runtime dependency; Docker's standalone
+    // smoke-check explicitly resolves and imports this package before image build.
+    "onnxruntime-node",
+    // Playwright is an optional runtime pack. Keep the static fallback import
+    // external so the browser package is resolved by Node, not embedded into
+    // every server route that imports the Codex/browser loader.
+    "playwright-core",
     // copilot-m365-web.ts imports 'ws' as a client-side WebSocket. When bundled,
     // ws cannot resolve its 'bufferutil' native addon (frame masking) and throws
     // TypeError: b.mask is not a function on the first outgoing frame, causing
@@ -384,6 +395,7 @@ const nextConfig = {
     config.ignoreWarnings = [
       ...(config.ignoreWarnings || []),
       isNextIntlExtractorDynamicImportWarning,
+      isCodexOptionalNativeRequireWarning,
     ];
     // Locale catalogs (src/i18n/messages/*.json) are only ever read whole, through
     // the dynamic import in src/i18n/request.ts. As `json` modules webpack keeps

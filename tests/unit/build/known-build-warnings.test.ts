@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import {
   IGNORED_INFRASTRUCTURE_BUILD_DEPENDENCY_MODULES,
   filterKnownInfrastructureWarnings,
+  isCodexOptionalNativeRequireWarning,
   isKnownInfrastructureBuildDependencyWarning,
   isNextIntlExtractorDynamicImportWarning,
 } from "../../../scripts/build/knownBuildWarnings.mjs";
@@ -64,6 +65,22 @@ test("filterKnownInfrastructureWarnings drops known noise and forwards everythin
   filtered.warn("a genuine warning");
 
   assert.deepEqual(seen, [["a genuine warning"]]);
+});
+
+test("Codex optional native loader warning is suppressed only for its exact source", () => {
+  const message = "Critical dependency: require function is used in a way in which dependencies cannot be statically extracted";
+  assert.equal(isCodexOptionalNativeRequireWarning({
+    module: { resource: "/app/open-sse/executors/codex.ts" },
+    message,
+  }), true);
+  assert.equal(isCodexOptionalNativeRequireWarning({
+    module: { resource: "/app/open-sse/executors/other.ts" },
+    message,
+  }), false);
+  assert.equal(isCodexOptionalNativeRequireWarning({
+    module: { resource: "/app/open-sse/executors/codex.ts" },
+    message: "Critical dependency: a different dynamic import warning",
+  }), false);
 });
 
 test("isNextIntlExtractorDynamicImportWarning matches only the extractor resource", () => {

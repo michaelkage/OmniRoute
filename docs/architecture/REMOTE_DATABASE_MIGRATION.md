@@ -104,3 +104,5 @@ The installation_id is currently the fixed value primary. The table has a unique
 - Do not let users provide arbitrary Neon/Supabase connection strings.
 - Do not enable automatic restore without an explicit migration ID.
 - Do not remove existing SQLite/JSON import or Neon snapshot recovery paths.
+
+**Durable snapshot size limit:** Remote SQLite migrations are capped at 64 MiB, matching the Render Neon snapshot ceiling. Imports above this limit must be rejected before upload; increasing it requires a corresponding durable-storage and memory-budget change.

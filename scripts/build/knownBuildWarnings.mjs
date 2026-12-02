@@ -67,3 +67,20 @@ export function filterKnownInfrastructureWarnings(baseConsole) {
   };
   return filteredConsole;
 }
+
+/**
+ * The Codex executor intentionally uses a dynamic createRequire() call for
+ * optional native wreq-js. A literal import is rewritten by Next into a
+ * build-time hashed require target that is absent from the standalone runtime.
+ * The loader catches missing/native-load failures and falls back to HTTP SSE.
+ * Suppress only this exact known warning from that exact source module.
+ */
+export function isCodexOptionalNativeRequireWarning(warning) {
+  const message = typeof warning === "string" ? warning : warning?.message || "";
+  const rawResource = warning?.module?.resource || warning?.file || "";
+  const resource = String(rawResource).replaceAll("\\", "/");
+  return (
+    resource.endsWith("/open-sse/executors/codex.ts") &&
+    message.includes("Critical dependency: require function is used in a way in which dependencies cannot be statically extracted")
+  );
+}

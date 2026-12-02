@@ -32,6 +32,15 @@ const optionalBooleanEnv = z.preprocess(
   z.enum(BOOLEAN_ENV_VALUES).optional()
 );
 
+// Preserve compatibility with older Render services that used "1"/"0" for
+// this operational feature flag. New deployment templates emit "true"/"false".
+const optionalBackgroundServicesBooleanEnv = z.preprocess((value) => {
+  const normalized = normalizeOptionalString(value);
+  if (normalized === "1") return "true";
+  if (normalized === "0") return "false";
+  return normalized;
+}, z.enum(BOOLEAN_ENV_VALUES).optional());
+
 const optionalHttpUrl = z.preprocess(
   normalizeOptionalString,
   z
@@ -63,7 +72,7 @@ export const webRuntimeEnvSchema = z.object({
   INITIAL_PASSWORD: optionalTrimmedString,
   AUTH_COOKIE_SECURE: optionalBooleanEnv,
   PRICING_SYNC_ENABLED: optionalBooleanEnv,
-  OMNIROUTE_DISABLE_BACKGROUND_SERVICES: optionalBooleanEnv,
+  OMNIROUTE_DISABLE_BACKGROUND_SERVICES: optionalBackgroundServicesBooleanEnv,
   CLOUD_URL: optionalHttpUrl,
   NEXT_PUBLIC_CLOUD_URL: optionalHttpUrl,
   OMNIROUTE_PUBLIC_BASE_URL: optionalHttpUrl,

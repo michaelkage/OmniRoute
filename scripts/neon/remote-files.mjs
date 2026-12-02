@@ -10,6 +10,14 @@ export function migrationMarkerPath(dataDir, id) {
   return path.join(dataDir, `.remote-migration-${id}.json`);
 }
 
+export function readMigrationMarker(dataDir, id) {
+  try {
+    return JSON.parse(fs.readFileSync(migrationMarkerPath(dataDir, id), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 export async function hashFile(filePath) {
   const hash = createHash("sha256");
   let byteLength = 0;
@@ -44,6 +52,9 @@ export async function installedMigrationMatches({ dataDir, sqlitePath, jsonPath,
 }
 
 export function writeMigrationMarker(dataDir, claim) {
+  if (typeof claim.claimToken !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(claim.claimToken)) {
+    throw new Error("Invalid remote migration claim token.");
+  }
   const markerPath = migrationMarkerPath(dataDir, claim.id);
   const tempMarker = markerPath + `.tmp-${process.pid}`;
   const payload = JSON.stringify({
@@ -51,6 +62,7 @@ export function writeMigrationMarker(dataDir, claim) {
     format: claim.format,
     byteLength: claim.byteLength,
     sha256: claim.sha256,
+    claimToken: claim.claimToken,
   });
   const fd = fs.openSync(tempMarker, "wx", 0o600);
   try {
@@ -60,7 +72,7 @@ export function writeMigrationMarker(dataDir, claim) {
     fs.closeSync(fd);
   }
   try {
-    fs.linkSync(tempMarker, markerPath);
+    fs.renameSync(tempMarker, markerPath);
   } finally {
     fs.rmSync(tempMarker, { force: true });
   }

@@ -39,6 +39,13 @@ yarn-error.log*
 
 # Test suites
 tests
+# Re-include only the focused build-time smoke tests executed by Dockerfile.render.
+!tests/
+!tests/unit/
+!tests/unit/neon-ops-logger.test.mjs
+!tests/unit/remote-migration-files.test.mjs
+!tests/unit/known-build-warnings.test.mjs
+!tests/unit/web-runtime-env.test.ts
 test-results
 playwright-report
 blob-report
