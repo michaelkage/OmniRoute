@@ -121,6 +121,7 @@ export async function createRenderService(token, config) {
         region: config.region || "oregon",
         dockerfilePath: "./Dockerfile.render",
         dockerContext: ".",
+        healthCheckPath: "/api/health",
       },
       envVars: Object.entries(config.env).map(([key, value]) => ({ key, value })),
     }),
