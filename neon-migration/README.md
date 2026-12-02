@@ -20,7 +20,10 @@ The API exposes only one logical installation (`primary`). Do not reuse this key
    ```
 4. Add `OMNIROUTE_MIGRATION_SECRET` to the ignored local env file. Set `OMNIROUTE_MIGRATION_PORTAL_ORIGIN` to the exact GitHub Pages origin, without a path.
 5. Review `neon config plan`, then deploy the declared function and bucket with `neon deploy --env .env.local` (or the env file actually used by your Neon CLI).
-6. Apply the exact-origin CORS rule to the disposable branch bucket with `npm run configure-cors` after `neon env pull`; verify the browser PUT works. The script allows only the configured Pages origin.\n7. Set the same secret and the Function invocation URL in Render as `OMNIROUTE_MIGRATION_SECRET` and `OMNIROUTE_MIGRATION_API_URL`.
+6. Apply the exact-origin CORS rule to the disposable branch bucket with `npm run configure-cors` after `neon env pull`; the script reads `.env.local` and allows only the configured Pages origin.
+7. Retrieve the deployed endpoint with `neon functions get omnimigrate` and use its `invocation_url`.
+8. Set the same secret and the Function invocation URL in Render as `OMNIROUTE_MIGRATION_SECRET` and `OMNIROUTE_MIGRATION_API_URL`. Add `OMNIROUTE_REMOTE_MIGRATION_ID` only when you intentionally want that Render service to restore a specific uploaded migration.
+9. Never commit the env file or paste the secret into an issue, pull request, or deployment log.
 
 Never commit the env file or paste the secret into an issue, pull request, or deployment log.
 
