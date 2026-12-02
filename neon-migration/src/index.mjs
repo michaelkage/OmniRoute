@@ -1,0 +1,280 @@
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { Pool } from "pg";
+import {
+  S3Client,
+  PutObjectCommand,
+  HeadObjectCommand,
+  GetObjectCommand,
+} from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+
+const SECRET = process.env.OMNIROUTE_MIGRATION_SECRET;
+const PORTAL_ORIGIN = process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN;
+const BUCKET = process.env.OMNIROUTE_MIGRATION_BUCKET || "uploads";
+const MAX_BYTES = parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 4 * 1024 ** 3);
+const URL_TTL_SECONDS = 300;
+const CLAIM_LEASE_SECONDS = 900;
+const MIGRATION_PREFIX = "omniroute/migrations/";
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3, idleTimeoutMillis: 10_000 });
+const s3 = new S3Client({
+  region: process.env.AWS_REGION || "us-east-2",
+  endpoint: process.env.AWS_ENDPOINT_URL_S3,
+  forcePathStyle: true,
+  credentials: {
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+  },
+});
+
+let schemaReady;
+function parsePositiveInteger(value, fallback) {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+function json(data, status = 200, headers = {}) {
+  return Response.json(data, {
+    status,
+    headers: { "Cache-Control": "no-store", ...headers },
+  });
+}
+function sha256(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+function authorized(request) {
+  const header = request.headers.get("authorization") || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!SECRET || !token) return false;
+  const expected = Buffer.from(sha256(SECRET), "hex");
+  const supplied = Buffer.from(sha256(token), "hex");
+  return expected.length === supplied.length && timingSafeEqual(expected, supplied);
+}
+function corsHeaders(request) {
+  const origin = request.headers.get("origin");
+  if (!origin || !PORTAL_ORIGIN || origin !== PORTAL_ORIGIN) return {};
+  return {
+    "Access-Control-Allow-Origin": PORTAL_ORIGIN,
+    "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization,Content-Type",
+    "Access-Control-Max-Age": "600",
+    Vary: "Origin",
+  };
+}
+function validFormat(filename) {
+  const name = String(filename || "").toLowerCase();
+  if (/\.(db|sqlite|sqlite3)$/.test(name)) return "sqlite";
+  if (/\.json$/.test(name)) return "json";
+  return null;
+}
+function validDigest(value) {
+  return typeof value === "string" && /^[a-f0-9]{64}$/i.test(value);
+}
+function validId(value) {
+  return typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
+}
+async function ensureSchema() {
+  if (!schemaReady) {
+    schemaReady = pool.query(`
+      CREATE TABLE IF NOT EXISTS omniroute_migrations (
+        id uuid PRIMARY KEY,
+        installation_id text NOT NULL,
+        object_key text NOT NULL UNIQUE,
+        filename text NOT NULL,
+        format text NOT NULL CHECK (format IN ('sqlite', 'json')),
+        content_type text NOT NULL,
+        byte_length bigint NOT NULL CHECK (byte_length > 0),
+        sha256 text NOT NULL CHECK (sha256 ~ '^[a-f0-9]{64}$'),
+        state text NOT NULL CHECK (state IN ('created','uploaded','ready','restoring','completed','failed')),
+        created_at timestamptz NOT NULL DEFAULT now(),
+        expires_at timestamptz NOT NULL,
+        uploaded_at timestamptz,
+        claimed_at timestamptz,
+        claim_lease_until timestamptz,
+        completed_at timestamptz,
+        failure_code text
+      );
+      CREATE INDEX IF NOT EXISTS omniroute_migrations_ready_idx
+        ON omniroute_migrations (installation_id, state, created_at DESC);
+      CREATE INDEX IF NOT EXISTS omniroute_migrations_expiry_idx
+        ON omniroute_migrations (expires_at)
+    `).catch((error) => {
+      schemaReady = undefined;
+      throw error;
+    });
+  }
+  await schemaReady;
+}
+async function findMigration(id, installationId) {
+  const result = await pool.query(
+    "SELECT * FROM omniroute_migrations WHERE id = $1 AND installation_id = $2",
+    [id, installationId],
+  );
+  return result.rows[0] || null;
+}
+function errorResponse(error) {
+  console.error("[omnimigrate]", error instanceof Error ? error.message : String(error));
+  return json({ error: "Migration service temporarily unavailable." }, 500);
+}
+async function route(request) {
+  if (!SECRET || !PORTAL_ORIGIN || !process.env.DATABASE_URL ||
+      !process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY ||
+      !process.env.AWS_ENDPOINT_URL_S3) {
+    return json({ error: "Migration service is not configured." }, 503);
+  }
+
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/$/, "") || "/";
+  const installationId = "primary";
+  await ensureSchema();
+
+  if (request.method === "POST" && path === "/v1/migrations") {
+    const body = await request.json().catch(() => null);
+    if (!body || !validFormat(body.filename) || !Number.isSafeInteger(body.byteLength) ||
+        body.byteLength < 4096 || body.byteLength > MAX_BYTES || !validDigest(body.sha256)) {
+      return json({ error: "Provide a supported filename, valid size and SHA-256 checksum." }, 400);
+    }
+    const format = validFormat(body.filename);
+    const id = randomUUID();
+    const filename = String(body.filename).split(/[\\/]/).pop().slice(0, 180);
+    const contentType = format === "json" ? "application/json" : "application/octet-stream";
+    const objectKey = MIGRATION_PREFIX + id + "/source";
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await pool.query(
+      `INSERT INTO omniroute_migrations
+       (id, installation_id, object_key, filename, format, content_type, byte_length, sha256, state, expires_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'created',$9)`,
+      [id, installationId, objectKey, filename, format, contentType, body.byteLength, body.sha256.toLowerCase(), expiresAt],
+    );
+    const command = new PutObjectCommand({
+      Bucket: BUCKET,
+      Key: objectKey,
+      ContentType: contentType,
+      Metadata: { sha256: body.sha256.toLowerCase(), migrationid: id },
+    });
+    const uploadUrl = await getSignedUrl(s3, command, { expiresIn: URL_TTL_SECONDS });
+    return json({
+      id,
+      state: "created",
+      upload: {
+        method: "PUT",
+        url: uploadUrl,
+        headers: {
+          "content-type": contentType,
+          "x-amz-meta-sha256": body.sha256.toLowerCase(),
+          "x-amz-meta-migrationid": id,
+        },
+        expiresInSeconds: URL_TTL_SECONDS,
+      },
+    }, 201);
+  }
+
+  const match = path.match(/^\/v1\/migrations\/([0-9a-f-]{36})(?:\/(finalize|status|claim|complete|fail))?$/i);
+  if (!match) return json({ error: "Not found." }, 404);
+  const [, id, action] = match;
+  if (!validId(id)) return json({ error: "Not found." }, 404);
+  const migration = await findMigration(id, installationId);
+  if (!migration) return json({ error: "Not found." }, 404);
+
+  if (request.method === "GET" && action === "status") {
+    return json({
+      id: migration.id,
+      filename: migration.filename,
+      format: migration.format,
+      byteLength: Number(migration.byte_length),
+      state: migration.state,
+      createdAt: migration.created_at,
+      expiresAt: migration.expires_at,
+      failureCode: migration.failure_code,
+    });
+  }
+
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+
+  if (action === "finalize") {
+    if (migration.state === "ready" || migration.state === "restoring" || migration.state === "completed") {
+      return json({ id, state: migration.state });
+    }
+    if (migration.state !== "created" || new Date(migration.expires_at) <= new Date()) {
+      return json({ error: "Migration is expired or no longer uploadable." }, 409);
+    }
+    const head = await s3.send(new HeadObjectCommand({ Bucket: BUCKET, Key: migration.object_key }));
+    if (Number(head.ContentLength) !== Number(migration.byte_length) ||
+        head.Metadata?.sha256 !== migration.sha256 ||
+        head.Metadata?.migrationid !== id) {
+      return json({ error: "Uploaded object does not match the declared size and checksum metadata." }, 422);
+    }
+    await pool.query(
+      "UPDATE omniroute_migrations SET state='ready', uploaded_at=now() WHERE id=$1 AND state='created'",
+      [id],
+    );
+    return json({ id, state: "ready" });
+  }
+
+  if (action === "claim") {
+    const result = await pool.query(
+      `UPDATE omniroute_migrations
+       SET state='restoring', claimed_at=COALESCE(claimed_at, now()),
+           claim_lease_until=now() + ($2 * interval '1 second')
+       WHERE id=$1 AND installation_id=$3 AND expires_at > now()
+         AND (state='ready' OR (state='restoring' AND claim_lease_until < now()))
+       RETURNING * `,
+      [id, CLAIM_LEASE_SECONDS, installationId],
+    );
+    const claimed = result.rows[0];
+    if (!claimed) return json({ error: "Migration is not ready to restore." }, 409);
+    const downloadUrl = await getSignedUrl(
+      s3,
+      new GetObjectCommand({ Bucket: BUCKET, Key: claimed.object_key }),
+      { expiresIn: URL_TTL_SECONDS },
+    );
+    return json({
+      id,
+      filename: claimed.filename,
+      format: claimed.format,
+      byteLength: Number(claimed.byte_length),
+      sha256: claimed.sha256,
+      downloadUrl,
+      leaseUntil: claimed.claim_lease_until,
+    });
+  }
+
+  if (action === "complete") {
+    const result = await pool.query(
+      `UPDATE omniroute_migrations SET state='completed', completed_at=now(), claim_lease_until=NULL
+       WHERE id=$1 AND installation_id=$2 AND state='restoring' RETURNING id`,
+      [id, installationId],
+    );
+    return result.rowCount ? json({ id, state: "completed" }) : json({ error: "Restore lease is not active." }, 409);
+  }
+
+  if (action === "fail") {
+    const body = await request.json().catch(() => ({}));
+    const code = typeof body?.failureCode === "string" ? body.failureCode.slice(0, 80) : "restore_failed";
+    await pool.query(
+      `UPDATE omniroute_migrations SET state='failed', failure_code=$2, claim_lease_until=NULL
+       WHERE id=$1 AND state='restoring'`,
+      [id, code],
+    );
+    return json({ id, state: "failed" });
+  }
+
+  return json({ error: "Not found." }, 404);
+}
+
+export default {
+  async fetch(request) {
+    const headers = corsHeaders(request);
+    if (request.method === "OPTIONS") {
+      if (!headers["Access-Control-Allow-Origin"]) return new Response(null, { status: 403 });
+      return new Response(null, { status: 204, headers });
+    }
+    if (!authorized(request)) return json({ error: "Unauthorized." }, 401, headers);
+    try {
+      const response = await route(request);
+      const merged = new Headers(response.headers);
+      for (const [key, value] of Object.entries(headers)) merged.set(key, value);
+      return new Response(response.body, { status: response.status, headers: merged });
+    } catch (error) {
+      return errorResponse(error);
+    }
+  },
+};
