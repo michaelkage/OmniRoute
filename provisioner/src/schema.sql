@@ -78,3 +78,7 @@ CREATE INDEX IF NOT EXISTS cp_deployment_plans_expiry_idx ON cp_deployment_plans
 
 ALTER TABLE cp_deployments ADD COLUMN IF NOT EXISTS initial_password_envelope jsonb;
 ALTER TABLE cp_deployments ADD COLUMN IF NOT EXISTS initial_password_revealed_at timestamptz;
+
+ALTER TABLE cp_provider_connections DROP CONSTRAINT IF EXISTS cp_provider_connections_provider_check;
+ALTER TABLE cp_provider_connections ADD CONSTRAINT cp_provider_connections_provider_check
+  CHECK (provider IN ('render','neon','supabase','hostinger'));
