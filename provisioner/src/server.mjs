@@ -150,6 +150,45 @@ async function route(req, res) {
   if (url.pathname === "/auth/github" && req.method === "GET") return startGithub(res);
   if (url.pathname === "/auth/github/callback" && req.method === "GET") return finishGithub(req, res, url);
 
+  if (url.pathname === "/agent/enroll" && req.method === "POST") {
+    const body = await readJson(req);
+    if (typeof body.code !== "string" || typeof body.name !== "string" || body.name.length < 1 || body.name.length > 120 ||
+        typeof body.platform !== "string" || body.platform.length > 80) return json(res, 400, { error: "Agent enrollment payload is invalid." });
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const selected = await client.query(
+        "SELECT * FROM cp_agent_enrollments WHERE code_hash=$1 AND expires_at>now() AND consumed_at IS NULL FOR UPDATE",
+        [sha256(body.code)],
+      );
+      const enrollment = selected.rows[0];
+      if (!enrollment) {
+        await client.query("ROLLBACK");
+        return json(res, 401, { error: "Enrollment code is invalid, expired or already used." });
+      }
+      const token = randomToken(32);
+      const created = await client.query(
+        "INSERT INTO cp_local_agents(user_id,name,platform,token_hash) VALUES($1,$2,$3,$4) RETURNING id",
+        [enrollment.user_id, body.name.trim(), body.platform, sha256(token)],
+      );
+      await client.query("UPDATE cp_agent_enrollments SET consumed_at=now() WHERE id=$1", [enrollment.id]);
+      await client.query("COMMIT");
+      return json(res, 201, { agentId: created.rows[0].id, agentToken: token });
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally { client.release(); }
+  }
+  if (url.pathname === "/agent/heartbeat" && req.method === "POST") {
+    const bearer = (req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+    if (!bearer) return json(res, 401, { error: "Agent token required." });
+    const updated = await pool.query(
+      "UPDATE cp_local_agents SET last_seen_at=now() WHERE token_hash=$1 AND revoked_at IS NULL RETURNING id",
+      [sha256(bearer)],
+    );
+    if (!updated.rowCount) return json(res, 401, { error: "Agent token is invalid or revoked." });
+    return json(res, 200, { ok: true, agentId: updated.rows[0].id, serverTime: new Date().toISOString() });
+  }
   const session = await currentSession(req);
   if (!session) return json(res, 401, { error: "Sign in with GitHub to continue." });
   if (url.pathname === "/api/me" && req.method === "GET") {
@@ -158,6 +197,32 @@ async function route(req, res) {
   if (url.pathname.startsWith("/api/")) {
     checkOrigin(req);
     if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) csrf(req, session, cookies);
+  }
+  if (url.pathname === "/api/agents" && req.method === "GET") {
+    const result = await pool.query(
+      "SELECT id,name,platform,last_seen_at,created_at FROM cp_local_agents WHERE user_id=$1 AND revoked_at IS NULL ORDER BY created_at DESC",
+      [session.user_id],
+    );
+    return json(res, 200, { agents: result.rows });
+  }
+  if (url.pathname === "/api/agents/enrollments" && req.method === "POST") {
+    const code = randomToken(24);
+    const result = await pool.query(
+      "INSERT INTO cp_agent_enrollments(user_id,code_hash,expires_at) VALUES($1,$2,now()+interval '10 minutes') RETURNING id,expires_at",
+      [session.user_id, sha256(code)],
+    );
+    await audit(session.user_id, "agent.enrollment.create", "agent_enrollment", result.rows[0].id);
+    return json(res, 201, { enrollmentCode: code, expiresAt: result.rows[0].expires_at, command: "node provisioner/agent/runner.mjs" });
+  }
+  const revokeAgent = url.pathname.match(/^\\/api\\/agents\\/([0-9a-f-]{36})\\/revoke$/i);
+  if (revokeAgent && req.method === "POST") {
+    const result = await pool.query(
+      "UPDATE cp_local_agents SET revoked_at=now() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL RETURNING id",
+      [revokeAgent[1], session.user_id],
+    );
+    if (!result.rowCount) return json(res, 404, { error: "Agent not found." });
+    await audit(session.user_id, "agent.revoke", "local_agent", revokeAgent[1]);
+    return json(res, 200, { revoked: true });
   }
   if (url.pathname === "/api/connections" && req.method === "GET") {
     const result = await pool.query("SELECT id,provider,account_label,created_at,updated_at FROM cp_provider_connections WHERE user_id=$1 ORDER BY provider", [session.user_id]);
