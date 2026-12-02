@@ -10,6 +10,14 @@ export function migrationMarkerPath(dataDir, id) {
   return path.join(dataDir, `.remote-migration-${id}.json`);
 }
 
+export function readMigrationMarker(dataDir, id) {
+  try {
+    return JSON.parse(fs.readFileSync(migrationMarkerPath(dataDir, id), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 export async function hashFile(filePath) {
   const hash = createHash("sha256");
   let byteLength = 0;
@@ -51,6 +59,7 @@ export function writeMigrationMarker(dataDir, claim) {
     format: claim.format,
     byteLength: claim.byteLength,
     sha256: claim.sha256,
+    claimToken: claim.claimToken,
   });
   const fd = fs.openSync(tempMarker, "wx", 0o600);
   try {
@@ -60,7 +69,7 @@ export function writeMigrationMarker(dataDir, claim) {
     fs.closeSync(fd);
   }
   try {
-    fs.linkSync(tempMarker, markerPath);
+    fs.renameSync(tempMarker, markerPath);
   } finally {
     fs.rmSync(tempMarker, { force: true });
   }
