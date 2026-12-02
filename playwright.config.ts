@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const dashboardPort = process.env.DASHBOARD_PORT || process.env.PORT || "20128";
-const remoteBaseUrl = process.env.E2E_BASE_URL?.replace(/\\/+$/, "");
+const remoteBaseUrl = process.env.E2E_BASE_URL?.replace(/\/+$/, "");
 const dashboardBaseUrl = remoteBaseUrl || `http://localhost:${dashboardPort}`;
 const webServerReadyUrl = `${dashboardBaseUrl}/api/monitoring/health`;
 const playwrightServerMode = process.env.OMNIROUTE_PLAYWRIGHT_SERVER_MODE || "start";
