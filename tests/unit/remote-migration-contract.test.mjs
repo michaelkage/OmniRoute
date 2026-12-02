@@ -18,6 +18,7 @@ test("validates SHA-256 and migration identifiers", () => {
   assert.equal(validDigest("g".repeat(64)), false);
   assert.equal(validId("123e4567-e89b-12d3-a456-426614174000"), true);
   assert.equal(validId("not-an-id"), false);
+  assert.equal(validId("-".repeat(36)), false);
 });
 test("bounds positive integer settings", () => {
   assert.equal(parsePositiveInteger("123", 9), 123);
