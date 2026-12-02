@@ -625,7 +625,41 @@ export async function registerNodejs(): Promise<void> {
   // failed (#7288 / #7494). ensureDbInitialized() itself is idempotent and
   // caches the singleton, so every later getDbInstance() call below is a
   // free no-op re-read of the same connection — no double-init cost.
+  // Restore a missing local SQLite database from Neon before the DB adapter opens it.
+  // The feature is explicitly opt-in and remains non-applicable to cloud runtimes.
+  const { restoreNeonPersistenceIfNeeded, startNeonPersistence } =
+    await import("@/lib/neonPersistence");
+  await restoreNeonPersistenceIfNeeded();
+
   await ensureDbReadyForBoot();
+  startNeonPersistence();
+
+  // Register the database-backed credential resolver only after SQLite has
+  // completed boot initialization. OAuth refresh reuses the exact same
+  // connection proxy cascade as inference and quota fetches.
+  const [
+    { createProductionCredentialResolver },
+    { configureCredentialResolutionPort },
+  ] = await Promise.all([
+    import("@/lib/credentials/providerCredentialResolver"),
+    import("@omniroute/open-sse/services/credentialResolution.ts"),
+  ]);
+  configureCredentialResolutionPort(
+    createProductionCredentialResolver({
+      resolveProxy: async (connection) => {
+        const { resolveProxyForConnection } = await import("@/lib/db/settings");
+        const resolved = await resolveProxyForConnection(
+          connection.id,
+          undefined,
+          connection.provider,
+        );
+        return resolved?.proxy ?? null;
+      },
+      logger: console,
+    }),
+  );
+  console.log("[STARTUP] Database-backed credential resolution registered");
+
 
   await ensureSecrets();
   await Promise.all([
@@ -734,6 +768,10 @@ export async function registerNodejs(): Promise<void> {
     console.log("[STARTUP] Quota cache background refresh started");
     startProviderLimitsSyncScheduler();
     console.log("[STARTUP] Provider limits sync scheduler started");
+    const { startFreeModelDiscoveryScheduler } =
+      await import("@/lib/freeModelDiscovery/scheduler");
+    startFreeModelDiscoveryScheduler();
+    console.log("[STARTUP] Free-model discovery scheduler started");
     const { startQuotaSessionRecovery } = await import("@/lib/quota/quotaSessionRecovery");
     startQuotaSessionRecovery();
     console.log("[STARTUP] Quota session recovery scheduler started (opt-in)");
@@ -937,8 +975,13 @@ export async function registerNodejs(): Promise<void> {
   if (!isBackgroundServicesDisabled()) {
     // Warm the model catalog's durable, apiKey-independent sub-caches at
     // startup — see warmModelCatalogCache() for why the top-level Response
-    // cache alone doesn't deliver this. Fire-and-forget, non-fatal.
-    void warmModelCatalogCache();
+    // cache alone doesn't deliver this. Free instances can defer this optional
+    // allocation until the first real catalog request.
+    if (process.env.OMNIROUTE_DISABLE_STARTUP_MODEL_CATALOG_WARMUP !== "1") {
+      void warmModelCatalogCache();
+    } else {
+      console.log("[STARTUP] Eager model catalog warmup disabled by environment");
+    }
 
     // All services are independent — run in parallel for faster cold start.
     await Promise.allSettled([
