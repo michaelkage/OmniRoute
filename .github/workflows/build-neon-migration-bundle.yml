@@ -7,6 +7,11 @@ on:
       - "neon-migration/**"
       - ".github/workflows/build-neon-migration-bundle.yml"
   workflow_dispatch:
+  pull_request:
+    branches: [feat/remote-database-migration, fix/neon-migration-cors-isolation]
+    paths:
+      - "neon-migration/**"
+      - ".github/workflows/build-neon-migration-bundle.yml"
 
 permissions:
   contents: read
