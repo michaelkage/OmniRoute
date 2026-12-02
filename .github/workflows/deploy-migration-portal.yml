@@ -2,7 +2,7 @@ name: Deploy OmniRoute migration portal
 
 on:
   push:
-    branches: [feature/render-free-deployment]
+    branches: [feature/render-free-deployment, feat/self-service-deployment-provisioner]
     paths:
       - "portal/**"
       - ".github/workflows/deploy-migration-portal.yml"
@@ -36,6 +36,7 @@ jobs:
           node --check portal/neon-url.js
           node --test portal/neon-url.test.mjs
           node --test portal/sha256.test.mjs
+          node --check portal/setup/setup.js
           node --check neon-migration/src/index.mjs
           node --test neon-migration/test/*.test.mjs
       - name: Configure Pages
