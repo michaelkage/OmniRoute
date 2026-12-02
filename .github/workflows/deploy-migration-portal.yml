@@ -32,6 +32,8 @@ jobs:
           test -s portal/app.js
           test -s portal/styles.css
           node --check portal/app.js
+          node --check portal/sha256.js
+          node --test portal/sha256.test.mjs
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
