@@ -44,6 +44,7 @@ tests
 !tests/unit/
 !tests/unit/neon-ops-logger.test.mjs
 !tests/unit/remote-migration-files.test.mjs
+!tests/unit/known-build-warnings.test.mjs
 test-results
 playwright-report
 blob-report
