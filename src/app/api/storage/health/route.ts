@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import path from "path";
-import { readdir, stat } from "fs/promises";
+import { stat } from "fs/promises";
 import { resolveDataDir } from "@/lib/dataPaths";
 import {
   getAppLogRetentionDays,
@@ -9,6 +9,7 @@ import {
   getProxyLogsTableMaxRows,
 } from "@/lib/logEnv";
 import { getDbBackupMaxFiles, getDbBackupRetentionDays } from "@/lib/db/backupSettings";
+import { summarizeBackupDirectory } from "@/lib/db/backupDirectorySummary";
 import { sanitizeErrorMessage } from "@omniroute/open-sse/utils/error";
 
 /**
@@ -30,22 +31,9 @@ export async function GET() {
       /* ignore */
     }
 
-    // Get last backup info
-    let lastBackupAt = null;
-    let backupCount = 0;
-    try {
-      const files = (await readdir(backupsDir))
-        .filter((f) => f.startsWith("db_") && f.endsWith(".sqlite"))
-        .sort()
-        .reverse();
-      backupCount = files.length;
-      if (files.length > 0) {
-        const latestStat = await stat(path.join(backupsDir, files[0]));
-        lastBackupAt = latestStat.mtime.toISOString();
-      }
-    } catch {
-      /* ignore */
-    }
+    // Stream the directory so large backup histories do not allocate and sort
+    // every filename on the request-serving event loop.
+    const { backupCount, lastBackupAt } = await summarizeBackupDirectory(backupsDir);
 
     // Get the display path (abbreviated with ~)
     const homeDir = process.env.HOME || process.env.USERPROFILE || "";
