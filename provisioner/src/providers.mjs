@@ -105,3 +105,12 @@ export async function createRenderService(token, config) {
     }),
   });
 }
+
+export async function getRenderDeploy(token, serviceId, deployId) {
+  return providerRequest(RENDER_API, token,
+    `/services/${encodeURIComponent(serviceId)}/deploys/${encodeURIComponent(deployId)}`);
+}
+
+export async function getRenderService(token, serviceId) {
+  return providerRequest(RENDER_API, token, `/services/${encodeURIComponent(serviceId)}`);
+}
