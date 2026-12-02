@@ -1643,7 +1643,7 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
         "SELECT rate_limit_overrides_json FROM provider_connections WHERE id = ?"
       );
 
-      for (const conn of data.providerConnections || []) {
+      for (const conn of backup.providerConnections || []) {
         // Preserve operator overrides when db.json carries none: INSERT OR
         // REPLACE would otherwise reset the column to NULL. Executed inside
         // the transaction and reinjected into the INSERT — never a 2nd UPDATE.
@@ -1704,7 +1704,7 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
         INSERT OR REPLACE INTO provider_nodes (id, type, name, prefix, api_type, base_url, created_at, updated_at)
         VALUES (@id, @type, @name, @prefix, @apiType, @baseUrl, @createdAt, @updatedAt)
       `);
-      for (const node of data.providerNodes || []) {
+      for (const node of backup.providerNodes || []) {
         insertNode.run({
           id: node.id,
           type: node.type,
@@ -1722,26 +1722,26 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
         "INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES (?, ?, ?)"
       );
 
-      for (const [alias, model] of Object.entries(data.modelAliases || {})) {
+      for (const [alias, model] of Object.entries(backup.modelAliases || {})) {
         insertKv.run("modelAliases", alias, JSON.stringify(model));
       }
-      for (const [toolName, mappings] of Object.entries(data.mitmAlias || {})) {
+      for (const [toolName, mappings] of Object.entries(backup.mitmAlias || {})) {
         insertKv.run("mitmAlias", toolName, JSON.stringify(mappings));
       }
-      for (const [key, value] of Object.entries(data.settings || {})) {
+      for (const [key, value] of Object.entries(backup.settings || {})) {
         insertKv.run("settings", key, JSON.stringify(value));
       }
-      for (const [provider, models] of Object.entries(data.pricing || {})) {
+      for (const [provider, models] of Object.entries(backup.pricing || {})) {
         insertKv.run("pricing", provider, JSON.stringify(models));
       }
-      for (const [providerId, models] of Object.entries(data.customModels || {})) {
+      for (const [providerId, models] of Object.entries(backup.customModels || {})) {
         insertKv.run("customModels", providerId, JSON.stringify(models));
       }
-      if (data.proxyConfig) {
-        insertKv.run("proxyConfig", "global", JSON.stringify(data.proxyConfig.global || null));
-        insertKv.run("proxyConfig", "providers", JSON.stringify(data.proxyConfig.providers || {}));
-        insertKv.run("proxyConfig", "combos", JSON.stringify(data.proxyConfig.combos || {}));
-        insertKv.run("proxyConfig", "keys", JSON.stringify(data.proxyConfig.keys || {}));
+      if (backup.proxyConfig) {
+        insertKv.run("proxyConfig", "global", JSON.stringify(backup.proxyConfig.global || null));
+        insertKv.run("proxyConfig", "providers", JSON.stringify(backup.proxyConfig.providers || {}));
+        insertKv.run("proxyConfig", "combos", JSON.stringify(backup.proxyConfig.combos || {}));
+        insertKv.run("proxyConfig", "keys", JSON.stringify(backup.proxyConfig.keys || {}));
       }
 
       // 4. Combos
@@ -1749,7 +1749,7 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
         INSERT OR REPLACE INTO combos (id, name, data, sort_order, created_at, updated_at)
         VALUES (@id, @name, @data, @sortOrder, @createdAt, @updatedAt)
       `);
-      for (const [index, combo] of (data.combos || []).entries()) {
+      for (const [index, combo] of (backup.combos || []).entries()) {
         const normalizedCombo = {
           ...combo,
           sortOrder: typeof combo.sortOrder === "number" ? combo.sortOrder : index + 1,
@@ -1767,7 +1767,7 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
         INSERT OR REPLACE INTO api_keys (id, name, key, machine_id, model_access_mode, allowed_models, no_log, created_at)
         VALUES (@id, @name, @key, @machineId, @modelAccessMode, @allowedModels, @noLog, @createdAt)
       `);
-      for (const apiKey of data.apiKeys || []) {
+      for (const apiKey of backup.apiKeys || []) {
         insertKey.run({
           id: apiKey.id,
           name: apiKey.name,
