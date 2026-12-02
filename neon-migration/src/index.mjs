@@ -13,7 +13,7 @@ const SECRET = process.env.OMNIROUTE_MIGRATION_SECRET;
 const PORTAL_ORIGIN = process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN;
 const BUCKET = process.env.OMNIROUTE_MIGRATION_BUCKET || "uploads";
 const MAX_BYTES = parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 4 * 1024 ** 3);
-const URL_TTL_SECONDS = 300;
+const URL_TTL_SECONDS = 3600;
 const CLAIM_LEASE_SECONDS = 900;
 const MIGRATION_PREFIX = "omniroute/migrations/";
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3, idleTimeoutMillis: 10_000 });
@@ -40,7 +40,7 @@ function sha256(value) {
 function authorized(request) {
   const header = request.headers.get("authorization") || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!SECRET || !token) return false;
+  if (!SECRET || token.length < 32 || token.length > 512) return false;
   const expected = Buffer.from(sha256(SECRET), "hex");
   const supplied = Buffer.from(sha256(token), "hex");
   return expected.length === supplied.length && timingSafeEqual(expected, supplied);
@@ -95,9 +95,9 @@ async function findMigration(id, installationId) {
   );
   return result.rows[0] || null;
 }
-function errorResponse(error) {
+function errorResponse(error, headers = {}) {
   console.error("[omnimigrate]", error instanceof Error ? error.message : String(error));
-  return json({ error: "Migration service temporarily unavailable." }, 500);
+  return json({ error: "Migration service temporarily unavailable." }, 500, headers);
 }
 async function route(request) {
   if (!SECRET || !PORTAL_ORIGIN || !process.env.DATABASE_URL ||
@@ -259,7 +259,7 @@ export default {
       for (const [key, value] of Object.entries(headers)) merged.set(key, value);
       return new Response(response.body, { status: response.status, headers: merged });
     } catch (error) {
-      return errorResponse(error);
+      return errorResponse(error, headers);
     }
   },
 };
