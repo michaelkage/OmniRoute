@@ -10,7 +10,7 @@ test(
     page.on("response", (response) => {
       const url = response.url();
       if (
-        /\\/api\\/(storage\\/health|db-backups|settings\\/database)(\\?|$)/.test(url) &&
+        /\/api\/(storage\/health|db-backups|settings\/database)(\?|$)/.test(url) &&
         response.status() >= 500
       ) {
         serverErrors.push({ url, status: response.status() });
