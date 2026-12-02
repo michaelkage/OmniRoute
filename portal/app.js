@@ -12,6 +12,7 @@ const progress = $("progress");
 const bar = $("bar");
 const fileInfo = $("fileInfo");
 let selectedFile = null;
+let uploading = false;
 
 function setStatus(message, type = "") {
   statusNode.textContent = message;
@@ -23,7 +24,7 @@ function setFile(file) {
   fileInfo.textContent = selectedFile
     ? `${selectedFile.name} · ${(selectedFile.size / 1024 / 1024).toFixed(2)} MiB`
     : "";
-  uploadButton.disabled = !selectedFile;
+  uploadButton.disabled = uploading || !selectedFile;
 }
 function apiBase() {
   return normalizeNeonFunctionUrl(apiInput.value);
@@ -57,26 +58,29 @@ function uploadObject(url, headers, file) {
   });
 }
 async function startUpload() {
+  if (uploading) return;
+  const file = selectedFile;
+  if (!file) return;
+  uploading = true;
   uploadButton.disabled = true;
   progress.classList.remove("hidden");
   bar.style.width = "0%";
   try {
-    if (!selectedFile) throw new Error("Choose a database export first.");
-    const isJson = selectedFile.name.toLowerCase().endsWith(".json");
-    if (selectedFile.size < (isJson ? 2 : 4096)) throw new Error("The selected file is too small to be a valid database export.");
-    if (isJson && selectedFile.size > 8 * 1024 ** 2) throw new Error("JSON imports are limited to 8 MiB on the Render Free memory profile. Use a SQLite export for larger databases.");
-    if (selectedFile.size > 4 * 1024 ** 3) throw new Error("Maximum supported SQLite upload size is 4 GiB.");
+    const isJson = file.name.toLowerCase().endsWith(".json");
+    if (file.size < (isJson ? 2 : 4096)) throw new Error("The selected file is too small to be a valid database export.");
+    if (isJson && file.size > 8 * 1024 ** 2) throw new Error("JSON imports are limited to 8 MiB on the Render Free memory profile. Use a SQLite export for larger databases.");
+    if (file.size > 4 * 1024 ** 3) throw new Error("Maximum supported SQLite upload size is 4 GiB.");
     const base = apiBase();
     setStatus("Calculating SHA-256 without buffering the full file…");
-    const checksum = await sha256File(selectedFile);
+    const checksum = await sha256File(file);
     setStatus("Creating a private upload authorization…");
     const created = await requestJson(base + "/v1/migrations", {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ filename: selectedFile.name, byteLength: selectedFile.size, sha256: checksum }),
+      body: JSON.stringify({ filename: file.name, byteLength: file.size, sha256: checksum }),
     });
     setStatus("Uploading directly to private Neon Object Storage…");
-    await uploadObject(created.upload.url, created.upload.headers, selectedFile);
+    await uploadObject(created.upload.url, created.upload.headers, file);
     setStatus("Verifying the uploaded object…");
     const finalized = await requestJson(base + `/v1/migrations/${created.id}/finalize`, {
       method: "POST",
@@ -88,6 +92,7 @@ async function startUpload() {
   } catch (error) {
     setStatus(error instanceof Error ? error.message : "Upload failed.", "error");
   } finally {
+    uploading = false;
     uploadButton.disabled = !selectedFile;
   }
 }
