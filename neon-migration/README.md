@@ -25,8 +25,6 @@ The API exposes only one logical installation (`primary`). Do not reuse this key
 8. Set the same secret and the Function invocation URL in Render as `OMNIROUTE_MIGRATION_SECRET` and `OMNIROUTE_MIGRATION_API_URL`. Add `OMNIROUTE_REMOTE_MIGRATION_ID` only when you intentionally want that Render service to restore a specific uploaded migration.
 9. Never commit the env file or paste the secret into an issue, pull request, or deployment log.
 
-Never commit the env file or paste the secret into an issue, pull request, or deployment log.
-
 ## Protocol
 
 - `POST /v1/migrations`: create metadata and issue a one-hour presigned PUT URL.
