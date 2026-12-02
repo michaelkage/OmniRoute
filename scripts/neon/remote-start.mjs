@@ -34,25 +34,20 @@ async function apiRequest(pathname, options = {}) {
   if (!response.ok) throw new Error(body.error || `Migration API returned HTTP ${response.status}`);
   return body;
 }
-function validateJson(filePath) {
-  const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("JSON file is not a supported OmniRoute database export.");
-  }
-  for (const key of ["providerConnections", "providerNodes", "apiKeys", "combos"]) {
-    if (parsed[key] !== undefined && !Array.isArray(parsed[key])) {
-      throw new Error(`JSON export field ${key} must be an array.`);
+function validateJsonEnvelope(filePath) {
+  const size = fs.statSync(filePath).size;
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const head = Buffer.alloc(Math.min(4096, size));
+    fs.readSync(fd, head, 0, head.length, 0);
+    const tail = Buffer.alloc(Math.min(4096, size));
+    fs.readSync(fd, tail, 0, tail.length, Math.max(0, size - tail.length));
+    if (!head.toString("utf8").trimStart().startsWith("{") ||
+        !tail.toString("utf8").trimEnd().endsWith("}")) {
+      throw new Error("JSON export must be a top-level object.");
     }
-  }
-  for (const key of ["settings", "modelAliases", "pricing", "customModels"]) {
-    if (parsed[key] !== undefined && (!parsed[key] || typeof parsed[key] !== "object" || Array.isArray(parsed[key]))) {
-      throw new Error(`JSON export field ${key} must be an object.`);
-    }
-  }
-  const hasImportableRows = ["providerConnections", "providerNodes", "apiKeys"]
-    .some((key) => Array.isArray(parsed[key]) && parsed[key].length > 0);
-  if (!hasImportableRows) {
-    throw new Error("JSON export contains no provider connections, nodes, or API keys to migrate.");
+  } finally {
+    fs.closeSync(fd);
   }
 }
 function validateSqlite(filePath) {
@@ -93,7 +88,7 @@ async function downloadAndInstall(claim) {
       throw new Error("Migration download failed its size or SHA-256 verification.");
     }
     if (claim.format === "sqlite") validateSqlite(tempPath);
-    else validateJson(tempPath);
+    else validateJsonEnvelope(tempPath);
 
     if (fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH)) {
       throw new Error("A local OmniRoute database appeared during restore. Refusing to overwrite it.");
