@@ -22,9 +22,8 @@ services:
         value: "192"
       - key: OMNI_MAX_CONCURRENT_CONNECTIONS
         value: "4"
-      # Free instances should not eagerly load optional schedulers/catalogs at boot.
-      # Request-path functionality remains lazy/on-demand.
-      - key: OMNIROUTE_DISABLE_BACKGROUND_SERVICES
+      # Avoid eager catalog construction on the 512 MiB Free instance.
+      - key: OMNIROUTE_DISABLE_STARTUP_MODEL_CATALOG_WARMUP
         value: "1"
       - key: OMNIROUTE_NEON_PERSISTENCE
         value: "1"
