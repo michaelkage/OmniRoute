@@ -34,3 +34,31 @@ test("Neon project discovery preserves the /api/v2 prefix and normalizes project
     assert.deepEqual(resources, [{ id: "cold-water-123", name: "Production", region: "aws-us-east-2", createdAt: undefined }]);
   } finally { globalThis.fetch = original; }
 });
+
+test("Supabase management API token validation and project listing", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    assert.equal(url.toString(), "https://api.supabase.com/v1/projects");
+    return Response.json([{ id: "legacy-id", ref: "abcdefghijklmnopqrst", name: "Supabase app", region: "us-east-1" }]);
+  };
+  try {
+    const result = await validateProviderToken("supabase", "supabase-token-long");
+    assert.deepEqual(result, { accountLabel: "Supabase account", resources: 1 });
+    const resources = await listProviderResources("supabase", "supabase-token-long");
+    assert.equal(resources[0].id, "abcdefghijklmnopqrst");
+  } finally { globalThis.fetch = original; }
+});
+
+test("Hostinger token discovery is read-only and lists existing VPS instances", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    assert.equal(url.toString(), "https://developers.hostinger.com/api/vps/v1/virtual-machines");
+    return Response.json({ data: [{ id: 42, hostname: "omni-vps", ip_address: "203.0.113.10", state: "running" }] });
+  };
+  try {
+    const result = await validateProviderToken("hostinger", "hostinger-token-long");
+    assert.deepEqual(result, { accountLabel: "Hostinger account", resources: 1 });
+    const resources = await listProviderResources("hostinger", "hostinger-token-long");
+    assert.deepEqual(resources, [{ id: "42", name: "omni-vps", ipAddress: "203.0.113.10", state: "running" }]);
+  } finally { globalThis.fetch = original; }
+});
