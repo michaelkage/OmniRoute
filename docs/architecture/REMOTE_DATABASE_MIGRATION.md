@@ -22,7 +22,7 @@ Use a static GitHub Pages portal, a Neon Function migration API, the existing pr
 
 The API is the only component allowed to create migration records and mint presigned URLs. The portal uploads directly to the exact object using a one-hour presigned PUT URL. Render claims a ready migration and downloads it using a one-hour presigned GET URL. Neither the portal nor Render receives long-lived S3 credentials.
 
-The Neon Function uses its branch-injected Postgres and Object Storage credentials. The function config is isolated under neon-migration/ so it can be deployed independently from the OmniRoute application. It declares the existing uploads bucket as private.
+The Neon Function uses its branch-injected Postgres and Object Storage credentials. The function config is isolated under neon-migration/ so it can be deployed independently from the OmniRoute application. It declares the existing `omniroute-migrations` bucket as private.
 
 ## First-release ownership model
 
@@ -74,7 +74,7 @@ The installation_id is currently the fixed value primary. The table has a unique
 
 ## Security and operational requirements
 
-- Keep the uploads bucket private.
+- Keep the `omniroute-migrations` bucket private.
 - Keep Neon S3 credentials and database credentials inside the Neon Function runtime only.
 - Use random object keys and exact-object, short-lived presigned URLs.
 - Use HTTPS and an exact portal-origin CORS allowlist; never wildcard credentialed CORS.
