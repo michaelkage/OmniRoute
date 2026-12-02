@@ -6,6 +6,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import {
   migrationMarkerPath,
+  readMigrationMarker,
   hashFile,
   installedMigrationMatches,
   writeMigrationMarker,
@@ -25,6 +26,7 @@ function claimFor(id, format, bytes) {
     format,
     byteLength: bytes.length,
     sha256: createHash("sha256").update(bytes).digest("hex"),
+    claimToken: "123e4567-e89b-42d3-a456-426614174011",
   };
 }
 
@@ -42,6 +44,22 @@ test("records and verifies an installed SQLite migration marker", async () => {
     assert.equal(await installedMigrationMatches({ dataDir: f.dir, sqlitePath: sqlite, jsonPath: json, claim }), true);
     assert.deepEqual(await hashFile(sqlite), { byteLength: bytes.length, sha256: claim.sha256 });
     assert.equal(fs.existsSync(migrationMarkerPath(f.dir, claim.id)), true);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("updates the durable marker when a migration receives a replacement lease", () => {
+  const f = fixture();
+  try {
+    const bytes = Buffer.from("same-migration");
+    const claim = claimFor("123e4567-e89b-42d3-a456-426614174010", "sqlite", bytes);
+    writeMigrationMarker(f.dir, claim);
+    assert.equal(readMigrationMarker(f.dir, claim.id).claimToken, claim.claimToken);
+
+    const replacement = { ...claim, claimToken: "123e4567-e89b-42d3-a456-426614174012" };
+    writeMigrationMarker(f.dir, replacement);
+    assert.equal(readMigrationMarker(f.dir, claim.id).claimToken, replacement.claimToken);
   } finally {
     f.cleanup();
   }
