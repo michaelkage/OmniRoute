@@ -1613,7 +1613,11 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
       `[DB] Migrating db.json → SQLite (${connCount} connections, ${nodeCount} nodes, ${keyCount} keys, ${comboCount} combos, ${teamCount} teams)...`
     );
 
-    const importCounts = runJsonMigration(db, backup as LegacyJsonData);
+    const safeSettings = { ...(backup.settings ?? {}) };
+    delete safeSettings.password;
+    delete safeSettings.requireLogin;
+    const sanitizedBackup = { ...backup, settings: safeSettings };
+    const importCounts = runJsonMigration(db, sanitizedBackup as LegacyJsonData);
     console.log(
       `[DB] JSON restore complete: ${importCounts.connections} connections, ${importCounts.nodes} nodes, ${importCounts.apiKeys} keys, ${importCounts.teams} teams, ${importCounts.usageHistory} usage rows.`
     );
