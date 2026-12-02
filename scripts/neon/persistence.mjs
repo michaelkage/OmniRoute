@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { Transform, Writable } from "node:stream";
+import { Readable, Transform, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip, createGunzip } from "node:zlib";
 import { pathToFileURL } from "node:url";
@@ -326,6 +326,21 @@ function fsyncFile(filePath) {
   try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
 
+/** Return a readable containing the first chunk and the remaining stream, or null for EOF. */
+export async function nonEmptyReadable(readable) {
+  const iterator = readable[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  if (first.done) return null;
+  return Readable.from((async function* () {
+    yield first.value;
+    while (true) {
+      const next = await iterator.next();
+      if (next.done) return;
+      yield next.value;
+    }
+  })());
+}
+
 /** Decode a streamed base64 COPY result without buffering the stored payload. */
 export function createBase64Decoder() {
   let carry = "";
@@ -387,8 +402,14 @@ async function restore() {
         callback(null, chunk);
       },
     });
+    const snapshotStream = await nonEmptyReadable(postgres.stdout);
+    if (!snapshotStream) {
+      await postgresDone;
+      console.log("[NEON] no Neon snapshot exists; allowing first-time SQLite initialization.");
+      return false;
+    }
     await pipeline(
-      postgres.stdout,
+      snapshotStream,
       createBase64Decoder(),
       createGunzip(),
       expansionGuard,
