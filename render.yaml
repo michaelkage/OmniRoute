@@ -27,7 +27,7 @@ services:
       # Disable optional schedulers on the 512 MiB Free instance; core API,
       # database restore and Neon snapshot persistence remain enabled.
       - key: OMNIROUTE_DISABLE_BACKGROUND_SERVICES
-        value: "1"
+        value: "true"
       - key: OMNIROUTE_DISABLE_STARTUP_MODEL_CATALOG_WARMUP
         value: "1"
       - key: OMNIROUTE_DISABLE_CREDENTIAL_HEALTH_CHECK
