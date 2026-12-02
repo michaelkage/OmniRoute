@@ -68,6 +68,20 @@ async function createPlan() {
   } catch(error) { status("deployStatus",error.message,"error"); }
   finally { $("makePlan").disabled=false; }
 }
+async function monitorDeployment(id) {
+  try {
+    const {deployment}=await api(`/api/deployments/${id}`);
+    const statusLabel=deployment.resources?.deployStatus || deployment.state;
+    if(deployment.state==="completed") {
+      status("deployStatus",`Deployment is live and passed /api/health. ${deployment.resources?.applicationUrl||""}`,"success");
+      if(deployment.resources?.applicationUrl) $("deployStatus").insertAdjacentHTML("beforeend",` <a href="${escapeHtml(deployment.resources.applicationUrl)}" target="_blank" rel="noopener noreferrer">Open app</a>`);
+      return;
+    }
+    if(deployment.state==="failed") return status("deployStatus",`Deployment failed: ${deployment.error_code||statusLabel}. Review the Render deploy logs.`,"error");
+    status("deployStatus",`Deployment ${id}: ${statusLabel}. Waiting for Render build and application health check…`);
+    setTimeout(()=>monitorDeployment(id),10000);
+  } catch(error) { status("deployStatus",error.message,"error"); }
+}
 async function confirmPlan() {
   if(!plan) return;
   $("confirm").disabled=true;
@@ -75,9 +89,15 @@ async function confirmPlan() {
   try {
     const result=await api("/api/deployments",{method:"POST",headers:{"Idempotency-Key":crypto.randomUUID().replaceAll("-","")},body:JSON.stringify({planId:plan.id,confirmationToken:plan.confirmationToken})});
     const d=result.deployment;
-    status("deployStatus",`Deployment ${d.id} is ${d.state}. Neon project: ${d.projectId}. Render service: ${d.renderServiceId||"creation requested"}.`,"success");
+    let initialPassword="";
+    try { initialPassword=(await api(`/api/deployments/${d.id}/initial-password`,{method:"POST",body:"{}"})).initialPassword; } catch {}
     $("confirm").classList.add("hidden");
-    if(d.applicationUrl) $("deployStatus").insertAdjacentHTML("beforeend",` <a href="${escapeHtml(d.applicationUrl)}" target="_blank" rel="noopener noreferrer">Open app</a>`);
+    if(initialPassword) {
+      $("plan").classList.remove("hidden");
+      $("plan").insertAdjacentHTML("beforeend",`<p><strong>Initial owner password (shown once)</strong></p><code class="password">${escapeHtml(initialPassword)}</code><p>Save this password now. It is not stored in plaintext and cannot be revealed again.</p>`);
+    }
+    status("deployStatus",`Deployment ${d.id} is ${d.state}. Neon project: ${d.projectId}. Render service: ${d.renderServiceId||"creation requested"}.`,"success");
+    monitorDeployment(d.id);
   } catch(error) { status("deployStatus",error.message,"error"); $("confirm").disabled=false; }
 }
 async function boot() {
