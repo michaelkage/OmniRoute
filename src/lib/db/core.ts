@@ -43,11 +43,14 @@ import {
 import { migrateLegacyEncryptedString } from "./encryption";
 import { serializeJsonField } from "./providers/columns";
 import { validateLegacyJsonBackup } from "./legacyJsonBackup";
+import { getApiKeyImportColumns, importApiKeyRecord } from "./jsonMigration/apiKeysImport";
+import { importProviderConnectionRecord } from "./jsonMigration/connectionsImport";
+import { importProviderNodeRecord } from "./jsonMigration/providerNodesImport";
+import { getTableColumns as getJsonImportTableColumns } from "./jsonMigration/columnUpsert";
 import { invalidateDbCache } from "./readCache";
 import { rowToCamel } from "./caseMapping";
 import { isAutomatedTestProcess } from "@/shared/utils/testProcess";
 import { isDbHealthcheckStartupDeferredEnabled } from "@/shared/utils/featureFlags";
-import { parseModelAccessMode } from "./apiKeys/modelAccessMode";
 import { getExistingDbInstance as getDb, setDbInstance as setDb } from "./singleton";
 import type { WalCheckpointMode } from "./walMaintenance";
 import {
@@ -1616,119 +1619,15 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
 
     const migrate = db.transaction(() => {
       // 1. Provider Connections
-      const insertConn = db.prepare(`
-        INSERT OR REPLACE INTO provider_connections (
-          id, provider, auth_type, name, email, priority, is_active,
-          access_token, refresh_token, expires_at, token_expires_at,
-          scope, project_id, test_status, error_code, last_error,
-          last_error_at, last_error_type, last_error_source, backoff_level,
-          rate_limited_until, health_check_interval, last_health_check_at,
-          last_tested, api_key, id_token, provider_specific_data,
-          expires_in, display_name, global_priority, default_model,
-          token_type, consecutive_use_count, rate_limit_protection, last_used_at,
-          rate_limit_overrides_json, created_at, updated_at
-        ) VALUES (
-          @id, @provider, @authType, @name, @email, @priority, @isActive,
-          @accessToken, @refreshToken, @expiresAt, @tokenExpiresAt,
-          @scope, @projectId, @testStatus, @errorCode, @lastError,
-          @lastErrorAt, @lastErrorType, @lastErrorSource, @backoffLevel,
-          @rateLimitedUntil, @healthCheckInterval, @lastHealthCheckAt,
-          @lastTested, @apiKey, @idToken, @providerSpecificData,
-          @expiresIn, @displayName, @globalPriority, @defaultModel,
-          @tokenType, @consecutiveUseCount, @rateLimitProtection, @lastUsedAt,
-          @rateLimitOverridesJson, @createdAt, @updatedAt
-        )
-      `);
-      const selectExistingOverrides = db.prepare(
-        "SELECT rate_limit_overrides_json FROM provider_connections WHERE id = ?"
-      );
-
+      const connectionColumns = getJsonImportTableColumns(db, "provider_connections");
       for (const conn of backup.providerConnections || []) {
-        // Preserve operator overrides when db.json carries none: INSERT OR
-        // REPLACE would otherwise reset the column to NULL. Executed inside
-        // the transaction and reinjected into the INSERT — never a 2nd UPDATE.
-        const hasOverrides = conn.rateLimitOverrides != null;
-        let rateLimitOverridesJson = serializeJsonField(conn.rateLimitOverrides);
-        if (!hasOverrides && typeof conn.id === "string") {
-          const existing = selectExistingOverrides.get(conn.id) as
-            { rate_limit_overrides_json: string | null } | undefined;
-          if (existing) rateLimitOverridesJson = existing.rate_limit_overrides_json;
-        }
-        insertConn.run({
-          id: conn.id,
-          provider: conn.provider,
-          authType: conn.authType || "oauth",
-          name: conn.name || null,
-          email: conn.email || null,
-          priority: conn.priority || 0,
-          isActive: conn.isActive === false ? 0 : 1,
-          accessToken: conn.accessToken || null,
-          refreshToken: conn.refreshToken || null,
-          expiresAt: conn.expiresAt || null,
-          tokenExpiresAt: conn.tokenExpiresAt || null,
-          scope: conn.scope || null,
-          projectId: conn.projectId || null,
-          testStatus: conn.testStatus || null,
-          errorCode: conn.errorCode || null,
-          lastError: conn.lastError || null,
-          lastErrorAt: conn.lastErrorAt || null,
-          lastErrorType: conn.lastErrorType || null,
-          lastErrorSource: conn.lastErrorSource || null,
-          backoffLevel: conn.backoffLevel || 0,
-          rateLimitedUntil: conn.rateLimitedUntil || null,
-          healthCheckInterval: conn.healthCheckInterval || null,
-          lastHealthCheckAt: conn.lastHealthCheckAt || null,
-          lastTested: conn.lastTested || null,
-          apiKey: conn.apiKey || null,
-          idToken: conn.idToken || null,
-          providerSpecificData: conn.providerSpecificData
-            ? JSON.stringify(conn.providerSpecificData)
-            : null,
-          expiresIn: conn.expiresIn || null,
-          displayName: conn.displayName || null,
-          globalPriority: conn.globalPriority || null,
-          defaultModel: conn.defaultModel || null,
-          tokenType: conn.tokenType || null,
-          consecutiveUseCount: conn.consecutiveUseCount || 0,
-          lastUsedAt: conn.lastUsedAt || null,
-          rateLimitProtection:
-            conn.rateLimitProtection === true || conn.rateLimitProtection === 1 ? 1 : 0,
-          rateLimitOverridesJson,
-          createdAt: conn.createdAt || new Date().toISOString(),
-          updatedAt: conn.updatedAt || new Date().toISOString(),
-        });
+        importProviderConnectionRecord(db, connectionColumns, conn);
       }
 
       // 2. Provider Nodes
-      const insertNode = db.prepare(`
-        INSERT OR REPLACE INTO provider_nodes (
-          id, type, name, prefix, api_type, base_url, chat_path, models_path,
-          icon_url, custom_headers_json, custom_json_config_json,
-          daily_quota_reset_timezone, daily_quota_reset_hour, created_at, updated_at
-        ) VALUES (
-          @id, @type, @name, @prefix, @apiType, @baseUrl, @chatPath, @modelsPath,
-          @iconUrl, @customHeadersJson, @customJsonConfigJson,
-          @dailyQuotaResetTimezone, @dailyQuotaResetHour, @createdAt, @updatedAt
-        )
-      `);
+      const providerNodeColumns = getJsonImportTableColumns(db, "provider_nodes");
       for (const node of backup.providerNodes || []) {
-        insertNode.run({
-          id: node.id,
-          type: node.type,
-          name: node.name,
-          prefix: node.prefix || null,
-          apiType: node.apiType || null,
-          baseUrl: node.baseUrl || null,
-          chatPath: node.chatPath || null,
-          modelsPath: node.modelsPath || null,
-          iconUrl: node.iconUrl || null,
-          customHeadersJson: node.customHeadersJson || (node.customHeaders ? JSON.stringify(node.customHeaders) : null),
-          customJsonConfigJson: node.customJsonConfigJson || (node.customJsonConfig ? JSON.stringify(node.customJsonConfig) : null),
-          dailyQuotaResetTimezone: node.dailyQuotaResetTimezone || null,
-          dailyQuotaResetHour: node.dailyQuotaResetHour ?? null,
-          createdAt: node.createdAt || new Date().toISOString(),
-          updatedAt: node.updatedAt || new Date().toISOString(),
-        });
+        importProviderNodeRecord(db, providerNodeColumns, node);
       }
 
       // 3. Key-Value pairs
@@ -1777,21 +1676,9 @@ function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
           updatedAt: normalizedCombo.updatedAt || new Date().toISOString(),
         });
       }
-      const insertKey = db.prepare(`
-        INSERT OR REPLACE INTO api_keys (id, name, key, machine_id, model_access_mode, allowed_models, no_log, created_at)
-        VALUES (@id, @name, @key, @machineId, @modelAccessMode, @allowedModels, @noLog, @createdAt)
-      `);
+      const apiKeyColumns = getApiKeyImportColumns(db);
       for (const apiKey of backup.apiKeys || []) {
-        insertKey.run({
-          id: apiKey.id,
-          name: apiKey.name,
-          key: apiKey.key,
-          machineId: apiKey.machineId || null,
-          modelAccessMode: parseModelAccessMode(apiKey.modelAccessMode, apiKey.allowedModels),
-          allowedModels: JSON.stringify(apiKey.allowedModels || []),
-          noLog: apiKey.noLog ? 1 : 0,
-          createdAt: apiKey.createdAt || new Date().toISOString(),
-        });
+        importApiKeyRecord(db, apiKeyColumns, apiKey);
       }
 
       const insertBackupRows = (
