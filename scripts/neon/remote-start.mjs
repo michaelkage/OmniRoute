@@ -253,7 +253,8 @@ async function acquireExistingMigrationLease(id, status) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ claimToken: markerToken }),
       });
-      return { ...status, id, claimToken: markerToken };
+      const renewed = await apiRequest(`/v1/migrations/${id}/renew`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ claimToken: markerToken }) });
+      return { ...status, id, claimToken: markerToken, downloadUrl: renewed.downloadUrl };
     } catch {
       // A persisted marker can resume only its own lease; otherwise reclaim below.
     }
@@ -264,6 +265,13 @@ async function acquireExistingMigrationLease(id, status) {
 async function claimMigrationWhenAvailable(id, initialStatus) {
   const deadline = Date.now() + 16 * 60_000;
   let status = initialStatus;
+  if (status?.state === "restoring" && readMigrationMarker(DATA_DIR, id)?.claimToken) {
+    try {
+      return await acquireExistingMigrationLease(id, status);
+    } catch (error) {
+      if (error.status !== 409) throw error;
+    }
+  }
   while (Date.now() < deadline) {
     try {
       return await apiRequest(`/v1/migrations/${id}/claim`, { method: "POST" });
@@ -348,7 +356,8 @@ async function main() {
       // files. Another instance may own a live lease and be writing its restore.
       // The claim endpoint is the only authority allowed to reclaim an expired lease.
       const claim = await claimMigrationWhenAvailable(MIGRATION_ID, status);
-      await runClaimedMigration(claim, false);
+      const alreadyInstalled = await installedMigrationMatches({ dataDir: DATA_DIR, sqlitePath: SQLITE_PATH, jsonPath: JSON_PATH, claim });
+      await runClaimedMigration(claim, alreadyInstalled);
       return;
     }
   } else if (MIGRATION_ID && hasLocalDb) {
