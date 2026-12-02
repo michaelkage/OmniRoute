@@ -174,6 +174,7 @@ async function main() {
     let child = null;
     try {
       await downloadAndInstall(claim);
+      process.env.OMNIROUTE_SKIP_NEON_SNAPSHOT_RESTORE = "1";
       lease.assertHealthy();
       child = startServer();
       await waitForDatabaseHealth(child);
