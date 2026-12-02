@@ -31,15 +31,23 @@ async function apiRequest(pathname, options = {}) {
 }
 function validateJson(filePath) {
   const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("JSON file is not a supported OmniRoute database export.");
+  }
   for (const key of ["providerConnections", "providerNodes", "apiKeys", "combos"]) {
     if (parsed[key] !== undefined && !Array.isArray(parsed[key])) {
       throw new Error(`JSON export field ${key} must be an array.`);
     }
   }
-  const hasKnownData = ["providerConnections", "providerNodes", "apiKeys", "combos", "settings", "modelAliases", "proxyConfig"]
-    .some((key) => parsed[key] !== undefined);
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !hasKnownData) {
-    throw new Error("JSON file is not a supported OmniRoute database export.");
+  for (const key of ["settings", "modelAliases", "pricing", "customModels"]) {
+    if (parsed[key] !== undefined && (!parsed[key] || typeof parsed[key] !== "object" || Array.isArray(parsed[key]))) {
+      throw new Error(`JSON export field ${key} must be an object.`);
+    }
+  }
+  const hasImportableRows = ["providerConnections", "providerNodes", "apiKeys"]
+    .some((key) => Array.isArray(parsed[key]) && parsed[key].length > 0);
+  if (!hasImportableRows) {
+    throw new Error("JSON export contains no provider connections, nodes, or API keys to migrate.");
   }
 }
 function validateSqlite(filePath) {
@@ -123,7 +131,8 @@ async function waitForDatabaseHealth(child) {
 
 async function main() {
   const hasLocalDb = fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH);
-  let claimedId = null;\n  let claimFormatForHealth = null;
+  let claimedId = null;
+  let claimFormatForHealth = null;\n  let claimFormatForHealth = null;
   if (MIGRATION_ID && hasLocalDb) {
     try {
       const state = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
@@ -139,6 +148,7 @@ async function main() {
   } else if (MIGRATION_ID) {
     const claim = await apiRequest(`/v1/migrations/${MIGRATION_ID}/claim`, { method: "POST" });
     claimedId = claim.id;
+    claimFormatForHealth = claim.format;
     try {
       await downloadAndInstall(claim);
     } catch (error) {
@@ -157,6 +167,9 @@ async function main() {
   if (claimedId) {
     try {
       await waitForDatabaseHealth(child);
+      if (claimFormatForHealth === "json" && (!fs.existsSync(JSON_PATH + ".migrated") || fs.existsSync(JSON_PATH))) {
+        throw new Error("OmniRoute did not complete its existing JSON-to-SQLite migration.");
+      }
       await apiRequest(`/v1/migrations/${claimedId}/complete`, { method: "POST" });
       log("Database health verified. Migration marked completed.");
     } catch (error) {
