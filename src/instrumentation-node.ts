@@ -988,7 +988,9 @@ export async function registerNodejs(): Promise<void> {
     // The catalog cache is useful on larger hosts, but its cold build can
     // consume substantial heap and external memory. Small deployments can
     // defer that cost until the first real /v1/models request.
-    if (/^(1|true|yes|on)$/i.test(process.env.OMNIROUTE_DISABLE_STARTUP_MODEL_CATALOG_WARMUP ?? "")) {
+    const disableModelCatalogWarmup =
+      process.env.OMNIROUTE_DISABLE_STARTUP_MODEL_CATALOG_WARMUP ?? "";
+    if (/^(1|true|yes|on)$/i.test(disableModelCatalogWarmup)) {
       console.info("[STARTUP] Model catalog warmup deferred by deployment profile");
     } else {
       void warmModelCatalogCache();
