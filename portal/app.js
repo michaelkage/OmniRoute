@@ -1,3 +1,5 @@
+import { sha256File } from "./sha256.js";
+
 const $ = (id) => document.getElementById(id);
 const apiInput = $("api");
 const secretInput = $("secret");
@@ -34,10 +36,6 @@ function authHeaders(extra = {}) {
   if (!secret || secret.length < 32) throw new Error("Enter the private migration key.");
   return { Authorization: `Bearer ${secret}`, ...extra };
 }
-async function digest(file) {
-  const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-  return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
 function requestJson(url, options) {
   return fetch(url, options).then(async (response) => {
     const body = await response.json().catch(() => ({}));
@@ -70,7 +68,7 @@ async function startUpload() {
     if (selectedFile.size < 4096) throw new Error("The selected file is too small to be a valid database export.");
     if (selectedFile.size > 4 * 1024 ** 3) throw new Error("Maximum supported upload size is 4 GiB.");
     const base = apiBase();
-    const checksum = await digest(selectedFile);
+    const checksum = await sha256File(selectedFile);
     setStatus("Creating a private upload authorization…");
     const created = await requestJson(base + "/v1/migrations", {
       method: "POST",
