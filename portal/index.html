@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#090d18">
+  <title>OmniRoute Migration</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar"><a class="brand" href="./">OMNIROUTE <span> / MIGRATION</span></a><span class="secure">PRIVATE TRANSFER</span></header>
+    <section class="hero">
+      <p class="eyebrow">DATABASE TRANSFER</p>
+      <h1>Your data.<br><span>Your next deployment.</span></h1>
+      <p class="lede">Move an existing OmniRoute database into private Neon storage. Your file is uploaded directly to storage using a short-lived, single-object URL.</p>
+    </section>
+    <section class="panel">
+      <label for="api">Migration API endpoint</label>
+      <input id="api" type="url" placeholder="https://your-neon-function-url/" autocomplete="url" required>
+      <label for="secret">Private migration key</label>
+      <input id="secret" type="password" placeholder="Paste the key configured on your OmniRoute installation" autocomplete="off" required>
+      <div id="drop" class="drop" tabindex="0" role="button" aria-label="Choose a database export">
+        <div class="upload-icon">↑</div>
+        <strong>Drop your database export here</strong>
+        <span>or choose a file · SQLite or OmniRoute JSON</span>
+        <input id="file" type="file" accept=".db,.sqlite,.sqlite3,.json,application/json,application/octet-stream">
+      </div>
+      <div id="fileInfo" class="file-info hidden"></div>
+      <div class="progress hidden" id="progress"><div id="bar"></div></div>
+      <p id="status" class="status" role="status" aria-live="polite">Your key is used only for this page session and is never saved in browser storage.</p>
+      <button id="upload" disabled>Upload database <span>↗</span></button>
+    </section>
+    <footer>OmniRoute · Private by default · Existing databases are never overwritten by this portal</footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
