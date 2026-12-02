@@ -268,6 +268,7 @@ async function route(request) {
   }
 
   if (action === "complete") {
+    if (migration.state === "completed") return json({ id, state: "completed" });
     const result = await pool.query(
       `UPDATE omniroute_migrations SET state='completed', completed_at=now(), claim_lease_until=NULL
        WHERE id=$1 AND installation_id=$2 AND state='restoring' AND claim_lease_until > now() RETURNING id`,
@@ -278,12 +279,19 @@ async function route(request) {
 
   if (action === "fail") {
     const body = await request.json().catch(() => ({}));
-    const code = typeof body?.failureCode === "string" ? body.failureCode.slice(0, 80) : "restore_failed";
-    await pool.query(
+    const allowedCodes = new Set([
+      "restore_failed", "application_not_healthy", "download_or_validation_failed",
+      "installed_file_mismatch", "interrupted_install",
+    ]);
+    const code = allowedCodes.has(body?.failureCode) ? body.failureCode : "restore_failed";
+    const result = await pool.query(
       `UPDATE omniroute_migrations SET state='failed', failure_code=$2, claim_lease_until=NULL
        WHERE id=$1 AND installation_id=$3 AND state='restoring' AND claim_lease_until > now()`,
       [id, code, installationId],
     );
+    if (!result.rowCount && migration.state !== "failed") {
+      return json({ error: "Restore lease is not active." }, 409);
+    }
     return json({ id, state: "failed" });
   }
 
