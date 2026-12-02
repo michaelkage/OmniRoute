@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omniroute.online/schemas/deployment-template-manifest.schema.json",
+  "title": "OmniRoute deployment template manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "product", "catalogVersion", "templates"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1 },
+    "product": { "const": "omniroute" },
+    "catalogVersion": { "type": "string", "minLength": 1 },
+    "templates": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "version", "status", "label", "hosting", "database", "capabilities", "requiredConnections", "destructiveByDefault", "recovery"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+          "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+          "status": { "enum": ["planned", "preview", "available", "deprecated"] },
+          "label": { "type": "string", "minLength": 1 },
+          "hosting": { "$ref": "#/$defs/providerTarget" },
+          "database": { "$ref": "#/$defs/providerTarget" },
+          "capabilities": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+          "requiredConnections": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+          "optionalConnections": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+          "destructiveByDefault": { "const": false },
+          "recovery": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "providerTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "runtime", "service"],
+      "properties": {
+        "provider": { "type": "string" },
+        "runtime": { "type": "string" },
+        "service": { "type": "string" },
+        "engine": { "type": "string" }
+      }
+    }
+  }
+}
