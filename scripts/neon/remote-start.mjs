@@ -182,7 +182,7 @@ async function runClaimedMigration(claim, alreadyInstalled = false) {
       throw new Error("OmniRoute did not complete its existing JSON-to-SQLite migration.");
     }
     await apiRequest(`/v1/migrations/${claim.id}/complete`, { method: "POST" });
-    fs.rmSync(migrationMarkerPath(claim.id), { force: true });
+    fs.rmSync(migrationMarkerPath(DATA_DIR, claim.id), { force: true });
     log("Database health verified. Migration marked completed.");
   } catch (error) {
     await apiRequest(`/v1/migrations/${claim.id}/fail`, {
@@ -220,7 +220,7 @@ async function main() {
   if (MIGRATION_ID && markerExists && hasLocalDb) {
     const status = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
     if (status.state === "completed") {
-      fs.rmSync(migrationMarkerPath(MIGRATION_ID), { force: true });
+      fs.rmSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID), { force: true });
       log("Previously completed remote migration found; starting the existing local database.");
     } else {
       const claim = await acquireExistingMigrationLease(MIGRATION_ID, status);
@@ -230,7 +230,7 @@ async function main() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ failureCode: "installed_file_mismatch" }),
         }).catch(() => {});
-        fs.rmSync(migrationMarkerPath(MIGRATION_ID), { force: true });
+        fs.rmSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID), { force: true });
         log("Local database no longer matches the staged migration. It was not overwritten.");
       } else {
         await runClaimedMigration(claim, true);
@@ -244,7 +244,7 @@ async function main() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ failureCode: "interrupted_install" }),
       }).catch(() => {});
-      fs.rmSync(migrationMarkerPath(MIGRATION_ID), { force: true });
+      fs.rmSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID), { force: true });
     }
     const claim = await apiRequest(`/v1/migrations/${MIGRATION_ID}/claim`, { method: "POST" });
     await runClaimedMigration(claim, false);
