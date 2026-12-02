@@ -4,8 +4,6 @@ This is a dedicated Neon Function control plane. It stores migration metadata in
 
 ## Security model
 
-Purge a completed source object only after verifying another backup: `curl -fsS -X POST "$OMNIROUTE_MIGRATION_API_URL/v1/admin/migrations/<migration-id>/purge" -H "Authorization: Bearer $OMNIROUTE_MIGRATION_SECRET"`.
-
 The first release is intentionally single-owner. Generate one random secret with at least 32 random bytes using `openssl rand -hex 32` and configure the same value as `OMNIROUTE_MIGRATION_SECRET` in the Neon Function and Render. The browser portal asks for this key at runtime; it is never embedded in GitHub Pages, local storage, or a URL.
 
 The API exposes only one logical installation (`primary`). Do not reuse this key for another OmniRoute installation. Provider sign-in and multi-account ownership are explicitly out of scope for this release.
@@ -36,7 +34,11 @@ The API exposes only one logical installation (`primary`). Do not reuse this key
 - `POST /v1/migrations/:id/claim`: Render claims a ready migration using a 15-minute lease and receives a short-lived GET URL.
 - `POST /v1/migrations/:id/complete`: mark successful restore after OmniRoute's database health endpoint responds.
 - `POST /v1/migrations/:id/fail`: record a safe failure code.
-- Neon runs an hourly scheduled cleanup. Unfinished uploads expire after 24 hours; completed objects and metadata are retained until an operator explicitly purges them. A completed migration can be restored again for as long as its source object is retained if Render's ephemeral filesystem is lost. Purge it only after verifying an independent backup; Neon snapshots remain an additional recovery path. If scheduled Neon Function Triggers are unavailable, invoke the authenticated cleanup endpoint periodically with `curl -fsS -X POST "$OMNIROUTE_MIGRATION_API_URL/v1/admin/cleanup" -H "Authorization: Bearer $OMNIROUTE_MIGRATION_SECRET"`. The function deletes objects explicitly because Neon Object Storage lifecycle rules are stored but not enforced.
+- `POST /v1/admin/cleanup`: remove expired unfinished uploads (scheduled hourly when Neon Function Triggers are available).
+- `POST /v1/admin/migrations/:id/purge`: irreversibly delete a completed source object and metadata. Use only after verifying an independent backup.
+- Neon runs an hourly scheduled cleanup. Unfinished uploads expire after 24 hours; completed objects and metadata are retained until an operator explicitly purges them. A completed migration can be restored again for as long as its source object is retained if Render's ephemeral filesystem is lost. Purge it only after verifying an independent backup; Neon snapshots remain an additional recovery path. If scheduled Neon Function Triggers are unavailable, invoke the authenticated cleanup endpoint periodically with `curl -fsS -X POST "$OMNIROUTE_MIGRATION_API_URL/v1/admin/cleanup" -H "Authorization: Bearer $OMNIROUTE_MIGRATION_SECRET"`. The function deletes abandoned objects explicitly because Neon Object Storage lifecycle rules are stored but not enforced.
+
+Purge a completed source object only after verifying another backup: `curl -fsS -X POST "$OMNIROUTE_MIGRATION_API_URL/v1/admin/migrations/<migration-id>/purge" -H "Authorization: Bearer $OMNIROUTE_MIGRATION_SECRET"`.
 
 SQLite uploads are capped at 128 MiB on the Render Free profile to bound restore time and disk use. JSON imports are capped at 8 MiB because the existing legacy JSON-to-SQLite importer parses the complete JSON document in memory, and Render Free has a 512 MiB container limit. Use SQLite for exports between 8 and 128 MiB; files larger than 128 MiB are not supported by the Render Free migration profile. SQLite and legacy OmniRoute JSON exports are separate formats. Render verifies the downloaded byte count and SHA-256 before installing either format. SQLite integrity and required tables are checked with sqlite3. JSON is staged as `db.json`, which the existing startup migration converts into SQLite.
 
