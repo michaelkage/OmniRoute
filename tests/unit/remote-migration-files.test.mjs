@@ -91,7 +91,12 @@ test("rejects modified files and mismatched markers", async () => {
   }
 });
 
-test("rejects path-traversal migration identifiers", () => {\n  const f = fixture();\n  try { assert.throws(() => migrationMarkerPath(f.dir, "../../outside"), /Invalid remote migration identifier/); } finally { f.cleanup(); }\n});\n\ntest("atomic installation never overwrites an existing database", () => {
+test("rejects path-traversal migration identifiers", () => {
+  const f = fixture();
+  try { assert.throws(() => migrationMarkerPath(f.dir, "../../outside"), /Invalid remote migration identifier/); } finally { f.cleanup(); }
+});
+
+test("atomic installation never overwrites an existing database", () => {
   const f = fixture();
   try {
     const target = path.join(f.dir, "storage.sqlite");
