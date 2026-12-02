@@ -209,10 +209,16 @@ async function route(req, res) {
     }
     const branch = body.branch || "feature/render-free-deployment";
     if (typeof branch !== "string" || !/^[A-Za-z0-9._/-]{1,120}$/.test(branch) || branch.includes("..")) return json(res, 400, { error: "The Git branch name is invalid." });
+    const renderPlan = body.renderPlan || "free";
+    const renderRegion = body.renderRegion || "oregon";
+    if (renderPlan !== "free") return json(res, 400, { error: "This initial preset only provisions the Render Free plan. Paid plans require a separate explicit product flow." });
+    if (!["oregon","frankfurt","singapore","ohio","virginia"].includes(renderRegion)) return json(res, 400, { error: "Unsupported Render region." });
+    const serviceName = String(body.serviceName || `omniroute-${session.github_login.toLowerCase().replace(/[^a-z0-9-]/g,"-")}`);
+    if (!/^[a-z0-9][a-z0-9-]{2,49}$/.test(serviceName)) return json(res, 400, { error: "Service name must be 3-50 lowercase letters, numbers or hyphens." });
     const input = {
       templateId: "render-neon", renderOwnerId: body.renderOwnerId,
       neonProjectId: body.createNeonProject ? null : body.neonProjectId,
-      neonBranchId: body.neonBranchId || null,
+      neonBranchId: null,
       createNeonProject: Boolean(body.createNeonProject),
       neonProjectName: body.neonProjectName || null, neonRegionId: body.neonRegionId || null,
       serviceName: String(body.serviceName || `omniroute-${session.github_login.toLowerCase().replace(/[^a-z0-9-]/g,"-")}`).slice(0, 50),
