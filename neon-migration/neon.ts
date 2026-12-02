@@ -31,4 +31,12 @@ export default defineConfig({
       },
     },
   },
+  triggers: {
+    "hourly-migration-cleanup": {
+      type: "schedule",
+      function: "omnimigrate",
+      cron: "0 * * * *",
+      functionPath: "/internal/cleanup",
+    },
+  },
 });
