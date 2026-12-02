@@ -202,7 +202,7 @@ async function route(request) {
     try {
       await client.query("BEGIN");
       const selected = await client.query(
-        "SELECT object_key, state, completed_at, claim_lease_until FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 FOR UPDATE",
+        "SELECT object_key, state, completed_at, claim_lease_until, claim_token FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 FOR UPDATE",
         [id, installationId],
       );
       const migration = selected.rows[0];
@@ -322,7 +322,12 @@ async function route(request) {
       leaseSeconds: CLAIM_LEASE_SECONDS,
     });
     if (!renewed) return json({ error: "Restore lease is not active or is owned by another worker." }, 409);
-    return json({ id, leaseUntil: renewed.claim_lease_until });
+    const downloadUrl = await getSignedUrl(
+      s3,
+      new GetObjectCommand({ Bucket: BUCKET, Key: migration.object_key }),
+      { expiresIn: URL_TTL_SECONDS },
+    );
+    return json({ id, leaseUntil: renewed.claim_lease_until, downloadUrl });
   }
 
   if (action === "complete") {
@@ -353,6 +358,7 @@ async function route(request) {
       return json({ error: "Restore lease is not active or is owned by another worker." }, 409);
     }
     return json({ id, state: "failed" });
+  }
 
   return json({ error: "Not found." }, 404);
 }
