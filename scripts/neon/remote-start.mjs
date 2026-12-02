@@ -132,7 +132,7 @@ async function waitForDatabaseHealth(child) {
 async function main() {
   const hasLocalDb = fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH);
   let claimedId = null;
-  let claimFormatForHealth = null;\n  let claimFormatForHealth = null;
+  let claimFormatForHealth = null;
   if (MIGRATION_ID && hasLocalDb) {
     try {
       const state = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
