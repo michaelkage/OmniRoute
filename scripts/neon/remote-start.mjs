@@ -150,8 +150,6 @@ async function waitForDatabaseHealth(child) {
 
 async function main() {
   const hasLocalDb = fs.existsSync(SQLITE_PATH) || fs.existsSync(JSON_PATH);
-  let claimedId = null;
-  let claimFormatForHealth = null;
   if (MIGRATION_ID && hasLocalDb) {
     try {
       const state = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
@@ -166,49 +164,38 @@ async function main() {
     }
   } else if (MIGRATION_ID) {
     const claim = await apiRequest(`/v1/migrations/${MIGRATION_ID}/claim`, { method: "POST" });
-    claimedId = claim.id;
-    claimFormatForHealth = claim.format;
-    const lease = startLeaseHeartbeat(claimedId);
+    const lease = startLeaseHeartbeat(claim.id);
+    let child = null;
     try {
       await downloadAndInstall(claim);
       lease.assertHealthy();
-      const child = startServer();
-  const exitCode = await new Promise((resolve) => child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0))));
-  process.exitCode = exitCode;
-      return;
+      child = startServer();
+      await waitForDatabaseHealth(child);
+      lease.assertHealthy();
+      if (claim.format === "json" && (!fs.existsSync(JSON_PATH + ".migrated") || fs.existsSync(JSON_PATH))) {
+        throw new Error("OmniRoute did not complete its existing JSON-to-SQLite migration.");
+      }
+      await apiRequest(`/v1/migrations/${claim.id}/complete`, { method: "POST" });
+      log("Database health verified. Migration marked completed.");
     } catch (error) {
-      await apiRequest(`/v1/migrations/${claimedId}/fail`, {
+      await apiRequest(`/v1/migrations/${claim.id}/fail`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ failureCode: "download_or_validation_failed" }),
+        body: JSON.stringify({ failureCode: child ? "application_not_healthy" : "download_or_validation_failed" }),
       }).catch(() => {});
+      if (child) child.kill("SIGTERM");
       throw error;
     } finally {
       lease.stop();
     }
+    const exitCode = await new Promise((resolve) => child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0))));
+    process.exitCode = exitCode;
+    return;
   } else if (API || SECRET) {
     log("Migration settings are incomplete or no migration ID was selected; normal startup continues.");
   }
 
   const child = startServer();
-  if (claimedId) {
-    try {
-      await waitForDatabaseHealth(child);
-      if (claimFormatForHealth === "json" && (!fs.existsSync(JSON_PATH + ".migrated") || fs.existsSync(JSON_PATH))) {
-        throw new Error("OmniRoute did not complete its existing JSON-to-SQLite migration.");
-      }
-      await apiRequest(`/v1/migrations/${claimedId}/complete`, { method: "POST" });
-      log("Database health verified. Migration marked completed.");
-    } catch (error) {
-      await apiRequest(`/v1/migrations/${claimedId}/fail`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ failureCode: "application_not_healthy" }),
-      }).catch(() => {});
-      child.kill("SIGTERM");
-      throw error;
-    }
-  }
   const exitCode = await new Promise((resolve) => child.once("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0))));
   process.exitCode = exitCode;
 }
