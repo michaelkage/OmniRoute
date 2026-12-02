@@ -135,7 +135,9 @@ function logCriticalTransitionDiagnostics(
         rssMb: Math.round(usage.rss / MB),
         externalMb: Math.round(usage.external / MB),
         arrayBuffersMb: Math.round(usage.arrayBuffers / MB),
-        nativeResidualMb: Math.round(Math.max(0, usage.rss - usage.heapUsed - usage.external) / MB),
+        nativeResidualMb: Math.round(
+          Math.max(0, usage.rss - usage.heapUsed - usage.external) / MB
+        ),
         nativeContexts: heap.number_of_native_contexts,
         detachedContexts: heap.number_of_detached_contexts,
         activeResources: activeResources.length,
