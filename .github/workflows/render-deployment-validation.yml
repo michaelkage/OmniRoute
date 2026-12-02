@@ -15,6 +15,7 @@ on:
       - "tests/unit/db-import-*.test.ts"
       - "tests/unit/neon-persistence.test.mjs"
       - "render.yaml"
+      - "docs/architecture/REMOTE_DATABASE_MIGRATION.md"
       - "Dockerfile"
       - "package.json"
       - "package-lock.json"
