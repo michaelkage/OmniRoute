@@ -32,7 +32,11 @@ function authHeaders(extra = {}) {
 async function apiRequest(pathname, options = {}) {
   const response = await fetch(API + pathname, { ...options, headers: authHeaders(options.headers) });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || `Migration API returned HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(body.error || `Migration API returned HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
   return body;
 }
 function validateJsonEnvelope(filePath) {
@@ -238,17 +242,34 @@ async function main() {
       }
     }
   } else if (MIGRATION_ID && !hasLocalDb) {
-    if (markerExists) {
-      await apiRequest(`/v1/migrations/${MIGRATION_ID}/fail`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ failureCode: "interrupted_install" }),
-      }).catch(() => {});
-      fs.rmSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID), { force: true });
+    let status;
+    try {
+      status = await apiRequest(`/v1/migrations/${MIGRATION_ID}/status`);
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      log("Remote migration metadata has expired or was removed. Falling back to Neon snapshot restore.");
     }
-    const claim = await apiRequest(`/v1/migrations/${MIGRATION_ID}/claim`, { method: "POST" });
-    await runClaimedMigration(claim, false);
-    return;
+    const completedAt = status?.completedAt ? new Date(status.completedAt).getTime() : 0;
+    const completedExpired = status?.state === "completed" &&
+      (!completedAt || Date.now() - completedAt >= 30 * 24 * 60 * 60 * 1000);
+    const uploadExpired = status && status.state !== "completed" &&
+      status.expiresAt && new Date(status.expiresAt).getTime() <= Date.now();
+    if (!status || completedExpired || uploadExpired) {
+      if (markerExists) fs.rmSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID), { force: true });
+      log("Remote migration is outside its recovery window. Starting with Neon snapshot fallback.");
+    } else {
+      if (status.state === "restoring" || status.state === "failed") {
+        await apiRequest(`/v1/migrations/${MIGRATION_ID}/fail`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ failureCode: markerExists ? "interrupted_install" : "restore_failed" }),
+        }).catch(() => {});
+      }
+      if (markerExists) fs.rmSync(migrationMarkerPath(DATA_DIR, MIGRATION_ID), { force: true });
+      const claim = await apiRequest(`/v1/migrations/${MIGRATION_ID}/claim`, { method: "POST" });
+      await runClaimedMigration(claim, false);
+      return;
+    }
   } else if (MIGRATION_ID && hasLocalDb) {
     log("A local database exists without a matching remote-migration marker. Remote restore was skipped to protect it.");
   } else if (API || SECRET) {
