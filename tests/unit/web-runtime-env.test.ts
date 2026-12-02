@@ -36,6 +36,16 @@ test("validateWebRuntimeEnv accepts a valid runtime env payload", () => {
   assert.equal(result.data.API_PORT, "21128");
 });
 
+test("background-service flag accepts legacy numeric Render values", () => {
+  const enabled = validateWebRuntimeEnv(buildEnv({ OMNIROUTE_DISABLE_BACKGROUND_SERVICES: "1" }));
+  const disabled = validateWebRuntimeEnv(buildEnv({ OMNIROUTE_DISABLE_BACKGROUND_SERVICES: "0" }));
+
+  assert.equal(enabled.valid, true);
+  assert.equal(enabled.data.OMNIROUTE_DISABLE_BACKGROUND_SERVICES, "true");
+  assert.equal(disabled.valid, true);
+  assert.equal(disabled.data.OMNIROUTE_DISABLE_BACKGROUND_SERVICES, "false");
+});
+
 test("validateWebRuntimeEnv rejects invalid boolean and port flags", () => {
   const result = validateWebRuntimeEnv(
     buildEnv({
