@@ -222,6 +222,7 @@ async function waitForDatabaseHealth(child) {
 }
 
 async function runClaimedMigration(claim, alreadyInstalled = false) {
+  process.env.OMNIROUTE_SKIP_NEON_SNAPSHOT_RESTORE = "1";
   const lease = startLeaseHeartbeat(claim.id);
   let child = null;
   let exitPromise = null;
