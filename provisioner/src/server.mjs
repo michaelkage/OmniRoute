@@ -180,7 +180,7 @@ async function route(req, res) {
     } finally { client.release(); }
   }
   if (url.pathname === "/agent/heartbeat" && req.method === "POST") {
-    const bearer = (req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+    const bearer = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     if (!bearer) return json(res, 401, { error: "Agent token required." });
     const updated = await pool.query(
       "UPDATE cp_local_agents SET last_seen_at=now() WHERE token_hash=$1 AND revoked_at IS NULL RETURNING id",
@@ -214,7 +214,7 @@ async function route(req, res) {
     await audit(session.user_id, "agent.enrollment.create", "agent_enrollment", result.rows[0].id);
     return json(res, 201, { enrollmentCode: code, expiresAt: result.rows[0].expires_at, command: "node provisioner/agent/runner.mjs" });
   }
-  const revokeAgent = url.pathname.match(/^\\/api\\/agents\\/([0-9a-f-]{36})\\/revoke$/i);
+  const revokeAgent = url.pathname.match(/^\/api\/agents\/([0-9a-f-]{36})\/revoke$/i);
   if (revokeAgent && req.method === "POST") {
     const result = await pool.query(
       "UPDATE cp_local_agents SET revoked_at=now() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL RETURNING id",
