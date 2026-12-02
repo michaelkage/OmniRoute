@@ -46,6 +46,19 @@ Provider credentials are envelope-encrypted with AES-256-GCM. Database rows cont
 
 ## Initial provider capability
 
-The first executable preset creates or selects a Neon project, retrieves its pooled Postgres URI, creates a Render Docker web service for the OmniRoute repository, and injects the database URL and generated application secrets. It deliberately disables auto-deploy on the newly created service until the first deployment is verified.
+The first executable preset creates or selects a Neon project, retrieves its pooled Postgres URI, creates a Render Docker web service for the OmniRoute repository, and injects the database URL and generated application secrets. It restricts the initial release to Render's Free plan, bounds the application's memory settings, stores the initial owner password encrypted, and exposes that password once to the authenticated owner. The API polls the Render deploy and marks completion only after the deploy is live and `/api/health` responds successfully.
 
-This first release does not yet provision Neon Object Storage, migration Functions, custom domains, Supabase, Hostinger, or local agents. Those are separate adapters and templates, not hidden manual steps.
+Supabase Management API and Hostinger VPS adapters currently support credential validation and resource discovery only; their provisioning presets are not enabled. The local runner currently supports one-time enrollment and outbound heartbeats only. It deliberately accepts no remote shell commands, and local deployment execution remains disabled until an allow-listed Docker job protocol and signed manifests are implemented. Neon Object Storage, migration Functions, custom domains, Supabase provisioning, Hostinger VPS deployment, and local Docker deployment remain follow-on phases.
+
+
+## Local agent enrollment
+
+The local runner can be enrolled with a one-time code from `POST /api/agents/enrollments`. Run it from the repository:
+
+```sh
+OMNIROUTE_CONTROL_PLANE_URL=https://control.omniroute.online \
+OMNIROUTE_AGENT_ENROLLMENT_CODE='<one-time-code>' \
+node provisioner/agent/runner.mjs
+```
+
+The runner stores its device token in a mode-0600 file under `~/.config/omniroute/agent.json` and sends outbound heartbeats. It has no inbound listener and no arbitrary command execution interface. Device tokens can be revoked by the account owner.
