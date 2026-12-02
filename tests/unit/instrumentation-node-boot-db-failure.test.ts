@@ -116,7 +116,9 @@ test("ensureDbReadyForBoot does not log anything extra on a clean successful boo
 
 
 
-test("startup memory profile separates V8, external, native residual and worker resources", () => {
+test(
+  "startup memory profile separates V8, external, native residual and worker resources",
+  () => {
   const line = formatStartupMemorySnapshot("unit-test");
   for (const field of [
     "stage=unit-test",
@@ -130,6 +132,7 @@ test("startup memory profile separates V8, external, native residual and worker 
     "activeResources=",
     "workerResources=",
   ]) {
-    assert.ok(line.includes(field), `expected startup memory profile to include ${field}`);
+      assert.ok(line.includes(field), `expected startup memory profile to include ${field}`);
+    }
   }
-});
+);
