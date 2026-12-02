@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import http from "node:http";
+import { chromium } from "playwright";
 import { createHash } from "node:crypto";
 import Database from "better-sqlite3";
 
@@ -79,6 +80,44 @@ async function createMigration(filename, bytes, digest = sha256(bytes)) {
   return body;
 }
 
+async function uploadViaBrowser(filename, bytes) {
+  const digest = sha256(bytes);
+  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(60_000);
+    await page.goto("https://omniroute.online/", { waitUntil: "domcontentloaded", timeout: 60_000 });
+    const result = await page.evaluate(async ({ api, secret, filename, digest, bytes }) => {
+      const auth = { Authorization: `Bearer ${secret}` };
+      const created = await fetch(api + "/v1/migrations", {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({ filename, byteLength: bytes.length, sha256: digest }),
+      });
+      const createBody = await created.json().catch(() => ({}));
+      if (!created.ok) throw new Error(`Browser create failed: HTTP ${created.status} ${createBody.error || ""}`);
+      const object = await fetch(createBody.upload.url, {
+        method: "PUT",
+        headers: createBody.upload.headers,
+        body: new Blob([new Uint8Array(bytes)]),
+      });
+      if (!object.ok) throw new Error(`Browser object PUT failed: HTTP ${object.status}`);
+      const finalized = await fetch(api + `/v1/migrations/${createBody.id}/finalize`, {
+        method: "POST", headers: auth,
+      });
+      const finalizeBody = await finalized.json().catch(() => ({}));
+      if (!finalized.ok || finalizeBody.state !== "ready") {
+        throw new Error(`Browser finalize failed: HTTP ${finalized.status} ${finalizeBody.error || ""}`);
+      }
+      return { id: createBody.id, state: finalizeBody.state, origin: location.origin };
+    }, { api: API, secret: SECRET, filename, digest, bytes: Array.from(bytes) });
+    assert(result.origin === "https://omniroute.online", `Unexpected browser origin: ${result.origin}`);
+    return result;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function uploadAndFinalize(filename, bytes, digest = sha256(bytes), uploadBytes = bytes) {
   const created = await createMigration(filename, bytes, digest);
   const put = await fetch(created.upload.url, {
@@ -117,8 +156,8 @@ async function main() {
   if (process.env.OMNIROUTE_E2E_RECLAIM_ID) return reclaim(process.env.OMNIROUTE_E2E_RECLAIM_ID);
   if (process.argv[2] === "--reclaim") return reclaim(process.argv[3]);
   const sqlite = await createRealSqlite();
-  const sqliteResult = await uploadAndFinalize("omniroute-e2e.sqlite", sqlite);
-  assert(sqliteResult.finalizeStatus === 200 && sqliteResult.finalized.state === "ready", "SQLite upload did not finalize.");
+  const sqliteResult = await uploadViaBrowser("omniroute-e2e.sqlite", sqlite);
+  assert(sqliteResult.state === "ready", "Browser SQLite upload did not finalize.");
 
   const json = Buffer.from(JSON.stringify({
     settings: {},
@@ -130,8 +169,8 @@ async function main() {
     apiKeyBillingTeamHistory: [],
     _meta: { version: "omniroute-v3-legacy-export", exportedAt: new Date().toISOString() },
   }));
-  const jsonResult = await uploadAndFinalize("omniroute-e2e.json", json);
-  assert(jsonResult.finalizeStatus === 200 && jsonResult.finalized.state === "ready", "JSON upload did not finalize.");
+  const jsonResult = await uploadViaBrowser("omniroute-e2e.json", json);
+  assert(jsonResult.state === "ready", "Browser JSON upload did not finalize.");
 
   const tampered = Buffer.from(sqlite);
   tampered[tampered.length - 1] ^= 0x01;
