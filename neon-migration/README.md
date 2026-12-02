@@ -34,7 +34,7 @@ The API exposes only one logical installation (`primary`). Do not reuse this key
 - `POST /v1/migrations/:id/claim`: Render claims a ready migration using a 15-minute lease and receives a short-lived GET URL.
 - `POST /v1/migrations/:id/complete`: mark successful restore after OmniRoute's database health endpoint responds.
 - `POST /v1/migrations/:id/fail`: record a safe failure code.
-- Neon runs an hourly scheduled cleanup. Unfinished uploads expire after 24 hours; completed objects and metadata are retained for 30 days. The function deletes objects explicitly because Neon Object Storage lifecycle rules are stored but not enforced.
+- Neon runs an hourly scheduled cleanup. Unfinished uploads expire after 24 hours; completed objects and metadata are retained for 30 days. A completed migration can be restored again during that recovery window if Render's ephemeral filesystem is lost. After 30 days, the normal Neon snapshot restore is the fallback. The function deletes objects explicitly because Neon Object Storage lifecycle rules are stored but not enforced.
 
 SQLite uploads are capped at 4 GiB. JSON imports are capped at 8 MiB because the existing legacy JSON-to-SQLite importer parses the complete JSON document in memory, and Render Free has a 512 MiB container limit. Use SQLite for larger databases. SQLite and legacy OmniRoute JSON exports are separate formats. Render verifies the downloaded byte count and SHA-256 before installing either format. SQLite integrity and required tables are checked with sqlite3. JSON is staged as `db.json`, which the existing startup migration converts into SQLite.
 
