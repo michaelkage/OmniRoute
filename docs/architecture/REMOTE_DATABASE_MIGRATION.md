@@ -1,3 +1,9 @@
+---
+title: "Remote Database Migration Architecture"
+version: 3.8.55
+lastUpdated: 2026-12-02
+---
+
 # Remote database migration architecture
 
 Status: implementation in progress. Authentication-provider integration is explicitly paused for the first release.
