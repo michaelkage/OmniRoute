@@ -37,5 +37,6 @@ jobs:
       - name: Check static setup portal
         run: |
           node --check portal/setup/setup.js
+          node scripts/render/generate-dockerfile.mjs
           test -s portal/setup/index.html
           test -s portal/setup/setup.css
