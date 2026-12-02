@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
+import { parseTriggerDelivery } from "@neon/functions/triggers";
 import {
   S3Client,
   PutObjectCommand,
   HeadObjectCommand,
   GetObjectCommand,
+  DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
+c= c;
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { parsePositiveInteger, validFormat, validDigest, validId, matchesBearerSecret } from "./contracts.mjs";
 
@@ -96,6 +99,37 @@ function errorResponse(error, headers = {}) {
   console.error("[omnimigrate]", error instanceof Error ? error.message : String(error));
   return json({ error: "Migration service temporarily unavailable." }, 500, headers);
 }
+async function cleanupExpiredMigrations() {
+  await ensureSchema();
+  const expired = await pool.query(`
+    SELECT id, object_key
+    FROM omniroute_migrations
+    WHERE (
+      (state IN ('created','ready','failed') AND expires_at < now())
+      OR (state='restoring' AND expires_at < now() AND claim_lease_until < now())
+      OR (state='completed' AND completed_at < now() - interval '30 days')
+    )
+    ORDER BY expires_at ASC
+    LIMIT 100
+  `);
+  let deleted = 0;
+  for (const row of expired.rows) {
+    await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: row.object_key }));
+    const result = await pool.query(
+      `DELETE FROM omniroute_migrations
+       WHERE id=$1 AND object_key=$2
+         AND (
+           (state IN ('created','ready','failed') AND expires_at < now())
+           OR (state='restoring' AND expires_at < now() AND claim_lease_until < now())
+           OR (state='completed' AND completed_at < now() - interval '30 days')
+         )`,
+      [row.id, row.object_key],
+    );
+    deleted += result.rowCount || 0;
+  }
+  return { scanned: expired.rowCount, deleted };
+}
+
 async function route(request) {
   if (!SECRET || !PORTAL_ORIGIN || !process.env.DATABASE_URL ||
       !process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY ||
@@ -167,6 +201,8 @@ async function route(request) {
       createdAt: migration.created_at,
       expiresAt: migration.expires_at,
       failureCode: migration.failure_code,
+      sha256: migration.sha256,
+      claimLeaseUntil: migration.claim_lease_until,
     });
   }
 
@@ -258,6 +294,19 @@ async function route(request) {
 export default {
   async fetch(request) {
     const headers = corsHeaders(request);
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname.replace(/\/$/, "") === "/internal/cleanup") {
+      const parsed = await parseTriggerDelivery(request);
+      if (!parsed.ok || parsed.invocation.type !== "schedule" ||
+          parsed.invocation.trigger.name !== "hourly-migration-cleanup") {
+        return json({ error: "Unauthorized trigger delivery." }, 401);
+      }
+      try {
+        return json({ ok: true, ...(await cleanupExpiredMigrations()) });
+      } catch (error) {
+        return errorResponse(error);
+      }
+    }
     if (request.method === "OPTIONS") {
       if (!headers["Access-Control-Allow-Origin"]) return new Response(null, { status: 403 });
       return new Response(null, { status: 204, headers });
