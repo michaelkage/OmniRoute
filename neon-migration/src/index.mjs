@@ -215,7 +215,7 @@ async function route(request) {
        SET state='restoring', claimed_at=COALESCE(claimed_at, now()),
            claim_lease_until=now() + ($2 * interval '1 second')
        WHERE id=$1 AND installation_id=$3 AND expires_at > now()
-         AND (state='ready' OR (state='restoring' AND claim_lease_until < now()))
+         AND (state IN ('ready','failed') OR (state='restoring' AND claim_lease_until < now()))
        RETURNING * `,
       [id, CLAIM_LEASE_SECONDS, installationId],
     );
@@ -240,7 +240,7 @@ async function route(request) {
   if (action === "complete") {
     const result = await pool.query(
       `UPDATE omniroute_migrations SET state='completed', completed_at=now(), claim_lease_until=NULL
-       WHERE id=$1 AND installation_id=$2 AND state='restoring' RETURNING id`,
+       WHERE id=$1 AND installation_id=$2 AND state='restoring' AND claim_lease_until > now() RETURNING id`,
       [id, installationId],
     );
     return result.rowCount ? json({ id, state: "completed" }) : json({ error: "Restore lease is not active." }, 409);
@@ -251,7 +251,7 @@ async function route(request) {
     const code = typeof body?.failureCode === "string" ? body.failureCode.slice(0, 80) : "restore_failed";
     await pool.query(
       `UPDATE omniroute_migrations SET state='failed', failure_code=$2, claim_lease_until=NULL
-       WHERE id=$1 AND state='restoring'`,
+       WHERE id=$1 AND state='restoring' AND claim_lease_until > now()`,
       [id, code],
     );
     return json({ id, state: "failed" });
