@@ -7,6 +7,7 @@ import {
   GetObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { parsePositiveInteger, validFormat, validDigest, validId } from "./contracts.mjs";
 
 const SECRET = process.env.OMNIROUTE_MIGRATION_SECRET;
 const PORTAL_ORIGIN = process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN;
@@ -27,10 +28,6 @@ const s3 = new S3Client({
 });
 
 let schemaReady;
-function parsePositiveInteger(value, fallback) {
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
 function json(data, status = 200, headers = {}) {
   return Response.json(data, {
     status,
