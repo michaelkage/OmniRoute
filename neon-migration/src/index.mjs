@@ -8,6 +8,7 @@ import {
   HeadObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  PutBucketCorsCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { parsePositiveInteger, validFormat, validDigest, validId, matchesBearerSecret } from "./contracts.mjs";
@@ -33,6 +34,7 @@ const s3 = new S3Client({
 });
 
 let schemaReady;
+let corsReady;
 function json(data, status = 200, headers = {}) {
   return Response.json(data, {
     status,
@@ -86,6 +88,21 @@ async function ensureSchema() {
     });
   }
   await schemaReady;
+  if (!corsReady) {
+    corsReady = s3.send(new PutBucketCorsCommand({
+      Bucket: BUCKET,
+      CORSConfiguration: {
+        CORSRules: [{
+          AllowedOrigins: [PORTAL_ORIGIN],
+          AllowedMethods: ["PUT", "GET", "HEAD"],
+          AllowedHeaders: ["*"],
+          ExposeHeaders: ["ETag"],
+          MaxAgeSeconds: 3600,
+        }],
+      },
+    })).catch((error) => { corsReady = undefined; throw error; });
+  }
+  await corsReady;
 }
 async function findMigration(id, installationId) {
   const result = await pool.query(
