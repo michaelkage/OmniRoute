@@ -10,7 +10,10 @@ import {
   HeadObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  PutBucketCorsCommand,
+  GetBucketCorsCommand,
 } from "@aws-sdk/client-s3";
+import { buildMigrationCorsConfiguration, migrationCorsAllows } from "./cors.mjs";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { parsePositiveInteger, validFormat, validDigest, validId, matchesBearerSecret } from "./contracts.mjs";
 
@@ -147,6 +150,16 @@ async function route(request) {
 
   if (request.method === "POST" && path === "/v1/admin/cleanup") {
     return json({ ok: true, ...(await cleanupExpiredMigrations()) });
+  }
+
+  if (request.method === "POST" && path === "/v1/admin/cors") {
+    const configuration = buildMigrationCorsConfiguration(PORTAL_ORIGIN);
+    await s3.send(new PutBucketCorsCommand({ Bucket: BUCKET, CORSConfiguration: configuration }));
+    const applied = await s3.send(new GetBucketCorsCommand({ Bucket: BUCKET }));
+    if (!migrationCorsAllows(applied, PORTAL_ORIGIN)) {
+      throw new Error("Migration bucket CORS read-back failed validation.");
+    }
+    return json({ ok: true, bucket: BUCKET, origin: PORTAL_ORIGIN });
   }
 
   if (request.method === "POST" && path === "/v1/migrations") {
