@@ -5,6 +5,9 @@ on:
   push:
     branches: [fix/render-free-tier-runtime-memory]
     paths:
+  pull_request:
+    branches: [main]
+    paths:
       - "package.json"
       - "package-lock.json"
       - "electron/package.json"
