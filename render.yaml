@@ -32,6 +32,8 @@ services:
         value: "1"
       - key: OMNIROUTE_DISABLE_CREDENTIAL_HEALTH_CHECK
         value: "1"
+      - key: OMNIROUTE_DISABLE_LOCAL_HEALTHCHECK
+        value: "1"
       - key: OMNIROUTE_NEON_PERSISTENCE
         value: "1"
       - key: OMNIROUTE_NEON_SNAPSHOT_INTERVAL_MS
