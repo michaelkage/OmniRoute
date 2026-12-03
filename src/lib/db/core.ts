@@ -41,12 +41,12 @@ import {
   type CallLogArtifact,
 } from "../usage/callLogArtifacts";
 import { migrateLegacyEncryptedString } from "./encryption";
-import { serializeJsonField } from "./providers/columns";
+import { validateLegacyJsonBackup } from "./legacyJsonBackup";
+import { runJsonMigration, type LegacyJsonData } from "./jsonMigration";
 import { invalidateDbCache } from "./readCache";
 import { rowToCamel } from "./caseMapping";
 import { isAutomatedTestProcess } from "@/shared/utils/testProcess";
 import { isDbHealthcheckStartupDeferredEnabled } from "@/shared/utils/featureFlags";
-import { parseModelAccessMode } from "./apiKeys/modelAccessMode";
 import { getExistingDbInstance as getDb, setDbInstance as setDb } from "./singleton";
 import type { WalCheckpointMode } from "./walMaintenance";
 import {
@@ -1599,190 +1599,28 @@ export async function ensureDbInitialized(): Promise<void> {
 function migrateFromJson(db: SqliteDatabase, jsonPath: string) {
   try {
     const raw = fs.readFileSync(jsonPath, "utf-8");
-    const data = JSON.parse(raw);
+    const data: unknown = JSON.parse(raw);
+    validateLegacyJsonBackup(data);
+    const backup = data as Record<string, any>;
 
-    const connCount = (data.providerConnections || []).length;
-    const nodeCount = (data.providerNodes || []).length;
-    const keyCount = (data.apiKeys || []).length;
-
-    if (connCount === 0 && nodeCount === 0 && keyCount === 0) {
-      console.log("[DB] db.json has no data to migrate, skipping");
-      fs.renameSync(jsonPath, jsonPath + ".empty");
-      return;
-    }
+    const connCount = (backup.providerConnections || []).length;
+    const nodeCount = (backup.providerNodes || []).length;
+    const keyCount = (backup.apiKeys || []).length;
+    const comboCount = (backup.combos || []).length;
+    const teamCount = (backup.teams || []).length;
 
     console.log(
-      `[DB] Migrating db.json → SQLite (${connCount} connections, ${nodeCount} nodes, ${keyCount} keys)...`
+      `[DB] Migrating db.json → SQLite (${connCount} connections, ${nodeCount} nodes, ${keyCount} keys, ${comboCount} combos, ${teamCount} teams)...`
     );
 
-    const migrate = db.transaction(() => {
-      // 1. Provider Connections
-      const insertConn = db.prepare(`
-        INSERT OR REPLACE INTO provider_connections (
-          id, provider, auth_type, name, email, priority, is_active,
-          access_token, refresh_token, expires_at, token_expires_at,
-          scope, project_id, test_status, error_code, last_error,
-          last_error_at, last_error_type, last_error_source, backoff_level,
-          rate_limited_until, health_check_interval, last_health_check_at,
-          last_tested, api_key, id_token, provider_specific_data,
-          expires_in, display_name, global_priority, default_model,
-          token_type, consecutive_use_count, rate_limit_protection, last_used_at,
-          rate_limit_overrides_json, created_at, updated_at
-        ) VALUES (
-          @id, @provider, @authType, @name, @email, @priority, @isActive,
-          @accessToken, @refreshToken, @expiresAt, @tokenExpiresAt,
-          @scope, @projectId, @testStatus, @errorCode, @lastError,
-          @lastErrorAt, @lastErrorType, @lastErrorSource, @backoffLevel,
-          @rateLimitedUntil, @healthCheckInterval, @lastHealthCheckAt,
-          @lastTested, @apiKey, @idToken, @providerSpecificData,
-          @expiresIn, @displayName, @globalPriority, @defaultModel,
-          @tokenType, @consecutiveUseCount, @rateLimitProtection, @lastUsedAt,
-          @rateLimitOverridesJson, @createdAt, @updatedAt
-        )
-      `);
-      const selectExistingOverrides = db.prepare(
-        "SELECT rate_limit_overrides_json FROM provider_connections WHERE id = ?"
-      );
-
-      for (const conn of data.providerConnections || []) {
-        // Preserve operator overrides when db.json carries none: INSERT OR
-        // REPLACE would otherwise reset the column to NULL. Executed inside
-        // the transaction and reinjected into the INSERT — never a 2nd UPDATE.
-        const hasOverrides = conn.rateLimitOverrides != null;
-        let rateLimitOverridesJson = serializeJsonField(conn.rateLimitOverrides);
-        if (!hasOverrides && typeof conn.id === "string") {
-          const existing = selectExistingOverrides.get(conn.id) as
-            { rate_limit_overrides_json: string | null } | undefined;
-          if (existing) rateLimitOverridesJson = existing.rate_limit_overrides_json;
-        }
-        insertConn.run({
-          id: conn.id,
-          provider: conn.provider,
-          authType: conn.authType || "oauth",
-          name: conn.name || null,
-          email: conn.email || null,
-          priority: conn.priority || 0,
-          isActive: conn.isActive === false ? 0 : 1,
-          accessToken: conn.accessToken || null,
-          refreshToken: conn.refreshToken || null,
-          expiresAt: conn.expiresAt || null,
-          tokenExpiresAt: conn.tokenExpiresAt || null,
-          scope: conn.scope || null,
-          projectId: conn.projectId || null,
-          testStatus: conn.testStatus || null,
-          errorCode: conn.errorCode || null,
-          lastError: conn.lastError || null,
-          lastErrorAt: conn.lastErrorAt || null,
-          lastErrorType: conn.lastErrorType || null,
-          lastErrorSource: conn.lastErrorSource || null,
-          backoffLevel: conn.backoffLevel || 0,
-          rateLimitedUntil: conn.rateLimitedUntil || null,
-          healthCheckInterval: conn.healthCheckInterval || null,
-          lastHealthCheckAt: conn.lastHealthCheckAt || null,
-          lastTested: conn.lastTested || null,
-          apiKey: conn.apiKey || null,
-          idToken: conn.idToken || null,
-          providerSpecificData: conn.providerSpecificData
-            ? JSON.stringify(conn.providerSpecificData)
-            : null,
-          expiresIn: conn.expiresIn || null,
-          displayName: conn.displayName || null,
-          globalPriority: conn.globalPriority || null,
-          defaultModel: conn.defaultModel || null,
-          tokenType: conn.tokenType || null,
-          consecutiveUseCount: conn.consecutiveUseCount || 0,
-          lastUsedAt: conn.lastUsedAt || null,
-          rateLimitProtection:
-            conn.rateLimitProtection === true || conn.rateLimitProtection === 1 ? 1 : 0,
-          rateLimitOverridesJson,
-          createdAt: conn.createdAt || new Date().toISOString(),
-          updatedAt: conn.updatedAt || new Date().toISOString(),
-        });
-      }
-
-      // 2. Provider Nodes
-      const insertNode = db.prepare(`
-        INSERT OR REPLACE INTO provider_nodes (id, type, name, prefix, api_type, base_url, created_at, updated_at)
-        VALUES (@id, @type, @name, @prefix, @apiType, @baseUrl, @createdAt, @updatedAt)
-      `);
-      for (const node of data.providerNodes || []) {
-        insertNode.run({
-          id: node.id,
-          type: node.type,
-          name: node.name,
-          prefix: node.prefix || null,
-          apiType: node.apiType || null,
-          baseUrl: node.baseUrl || null,
-          createdAt: node.createdAt || new Date().toISOString(),
-          updatedAt: node.updatedAt || new Date().toISOString(),
-        });
-      }
-
-      // 3. Key-Value pairs
-      const insertKv = db.prepare(
-        "INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES (?, ?, ?)"
-      );
-
-      for (const [alias, model] of Object.entries(data.modelAliases || {})) {
-        insertKv.run("modelAliases", alias, JSON.stringify(model));
-      }
-      for (const [toolName, mappings] of Object.entries(data.mitmAlias || {})) {
-        insertKv.run("mitmAlias", toolName, JSON.stringify(mappings));
-      }
-      for (const [key, value] of Object.entries(data.settings || {})) {
-        insertKv.run("settings", key, JSON.stringify(value));
-      }
-      for (const [provider, models] of Object.entries(data.pricing || {})) {
-        insertKv.run("pricing", provider, JSON.stringify(models));
-      }
-      for (const [providerId, models] of Object.entries(data.customModels || {})) {
-        insertKv.run("customModels", providerId, JSON.stringify(models));
-      }
-      if (data.proxyConfig) {
-        insertKv.run("proxyConfig", "global", JSON.stringify(data.proxyConfig.global || null));
-        insertKv.run("proxyConfig", "providers", JSON.stringify(data.proxyConfig.providers || {}));
-        insertKv.run("proxyConfig", "combos", JSON.stringify(data.proxyConfig.combos || {}));
-        insertKv.run("proxyConfig", "keys", JSON.stringify(data.proxyConfig.keys || {}));
-      }
-
-      // 4. Combos
-      const insertCombo = db.prepare(`
-        INSERT OR REPLACE INTO combos (id, name, data, sort_order, created_at, updated_at)
-        VALUES (@id, @name, @data, @sortOrder, @createdAt, @updatedAt)
-      `);
-      for (const [index, combo] of (data.combos || []).entries()) {
-        const normalizedCombo = {
-          ...combo,
-          sortOrder: typeof combo.sortOrder === "number" ? combo.sortOrder : index + 1,
-        };
-        insertCombo.run({
-          id: normalizedCombo.id,
-          name: normalizedCombo.name,
-          data: JSON.stringify(normalizedCombo),
-          sortOrder: normalizedCombo.sortOrder,
-          createdAt: normalizedCombo.createdAt || new Date().toISOString(),
-          updatedAt: normalizedCombo.updatedAt || new Date().toISOString(),
-        });
-      }
-      const insertKey = db.prepare(`
-        INSERT OR REPLACE INTO api_keys (id, name, key, machine_id, model_access_mode, allowed_models, no_log, created_at)
-        VALUES (@id, @name, @key, @machineId, @modelAccessMode, @allowedModels, @noLog, @createdAt)
-      `);
-      for (const apiKey of data.apiKeys || []) {
-        insertKey.run({
-          id: apiKey.id,
-          name: apiKey.name,
-          key: apiKey.key,
-          machineId: apiKey.machineId || null,
-          modelAccessMode: parseModelAccessMode(apiKey.modelAccessMode, apiKey.allowedModels),
-          allowedModels: JSON.stringify(apiKey.allowedModels || []),
-          noLog: apiKey.noLog ? 1 : 0,
-          createdAt: apiKey.createdAt || new Date().toISOString(),
-        });
-      }
-    });
-
-    migrate();
+    const safeSettings = { ...(backup.settings ?? {}) };
+    delete safeSettings.password;
+    delete safeSettings.requireLogin;
+    const sanitizedBackup = { ...backup, settings: safeSettings };
+    const importCounts = runJsonMigration(db, sanitizedBackup as LegacyJsonData);
+    console.log(
+      `[DB] JSON restore complete: ${importCounts.connections} connections, ${importCounts.nodes} nodes, ${importCounts.apiKeys} keys, ${importCounts.teams} teams, ${importCounts.usageHistory} usage rows.`
+    );
 
     const migratedPath = jsonPath + ".migrated";
     fs.renameSync(jsonPath, migratedPath);

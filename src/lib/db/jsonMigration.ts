@@ -19,6 +19,7 @@ import { toBooleanSetting } from "./booleanSetting";
 import { getTableColumns } from "./jsonMigration/columnUpsert";
 import { getApiKeyImportColumns, importApiKeyRecord } from "./jsonMigration/apiKeysImport";
 import { importProviderConnectionRecord } from "./jsonMigration/connectionsImport";
+import { importProviderNodeRecord } from "./jsonMigration/providerNodesImport";
 import {
   resolveImportedUsageAccountIdentity,
   resolveOrphanedUsageAccountIdentity,
@@ -72,10 +73,7 @@ export function runJsonMigration(
   apiKeyBillingTeamHistory: number;
   dailyTeamUsageSummary: number;
 } {
-  const insertNode = db.prepare(`
-    INSERT OR REPLACE INTO provider_nodes (id, type, name, prefix, api_type, base_url, created_at, updated_at)
-    VALUES (@id, @type, @name, @prefix, @apiType, @baseUrl, @createdAt, @updatedAt)
-  `);
+  const providerNodeColumns = getTableColumns(db, "provider_nodes");
 
   const insertKv = db.prepare(
     "INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES (?, ?, ?)"
@@ -143,18 +141,9 @@ export function runJsonMigration(
       importProviderConnectionRecord(db, connectionColumns, conn);
     }
 
-    // 2. Provider Nodes
+    // 2. Provider Nodes — map every column carried by the export against the live schema.
     for (const node of data.providerNodes ?? []) {
-      insertNode.run({
-        id: node.id,
-        type: node.type,
-        name: node.name,
-        prefix: node.prefix ?? null,
-        apiType: node.apiType ?? null,
-        baseUrl: node.baseUrl ?? null,
-        createdAt: node.createdAt ?? new Date().toISOString(),
-        updatedAt: node.updatedAt ?? new Date().toISOString(),
-      });
+      importProviderNodeRecord(db, providerNodeColumns, node);
     }
 
     // 3. Key-Value Settings (caller must have stripped password / requireLogin)

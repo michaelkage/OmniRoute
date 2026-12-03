@@ -348,6 +348,11 @@ export function createBase64Decoder() {
 async function restore() {
   assertEnabled();
   assertTooling();
+  const LEGACY_JSON_FILE = path.join(DATA_DIR, "db.json");
+  if (fs.existsSync(LEGACY_JSON_FILE)) {
+    console.log("[NEON] legacy JSON database exists; snapshot restore skipped so OmniRoute can migrate it to SQLite.");
+    return false;
+  }
   if (fs.existsSync(SQLITE_FILE)) {
     console.log("[NEON] local SQLite database already exists; restore skipped.");
     return false;

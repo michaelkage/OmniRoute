@@ -68,6 +68,40 @@ heap or snapshot ceiling merely to silence a failed operation.
 A configured `DATABASE_URL` is not proof that snapshots are working. Check for the
 successful snapshot log entry.
 
+## Database migration formats
+
+OmniRoute supports importing both native SQLite database files (`.db`, `.sqlite`, and
+`.sqlite3`) and OmniRoute JSON database exports. Use the format-aware importer in the
+dashboard for manual imports. A JSON export is not a SQLite file and must never be passed
+to `sqlite3` or renamed to a SQLite extension.
+
+The remote migration implementation is committed behind an explicit opt-in; it is not
+enabled on the production Render service. The GitHub Pages portal uploads SQLite or JSON
+exports directly to the dedicated private Neon `omniroute-migrations` bucket through one-hour presigned URLs. The
+Neon Function keeps migration metadata in Postgres, enforces the single-installation secret,
+and issues renewable restore leases. Render streams and verifies the selected object before
+atomically staging SQLite as storage.sqlite or JSON as db.json. The existing JSON-to-SQLite
+startup migration performs the full JSON import and schema validation. An hourly Neon
+Function trigger removes abandoned uploads after 24 hours. Completed source objects remain available indefinitely and can only be removed through an authenticated operator purge after an independent backup has been verified.
+
+JSON uploads are capped at 8 MiB on the Free profile because the legacy JSON-to-SQLite importer parses the full document in memory; use SQLite for exports between 8 and 128 MiB. SQLite uploads are capped at 128 MiB on the Render Free profile to bound restore time and disk use; larger files are outside this first release.
+
+The first release is single-owner and single-installation. It uses one high-entropy
+OMNIROUTE_MIGRATION_SECRET configured only on the Neon Function and Render, and entered
+manually into the portal for the current browser session. Neon Auth, Supabase Auth, OAuth,
+account linking, and multi-user ownership are paused for a later milestone.
+
+The Docker startup wrapper only attempts remote restore when
+OMNIROUTE_REMOTE_MIGRATION_ID is explicitly configured. A local database is never
+overwritten. A durable, checksum-bound marker lets the wrapper resume a previously
+interrupted remote restore and only complete it after the database health check passes. Do not configure production until
+the Neon Object Storage CORS policy, disposable-branch end-to-end restore, recovery behavior,
+and Render memory use have all been verified. The static portal contains no Neon credentials
+or reusable migration secret.
+
+See [Remote database migration architecture](../architecture/REMOTE_DATABASE_MIGRATION.md)
+for the protocol, identity model, security requirements, restore behavior, and rollout gates.
+
 ## Updating
 
 The Blueprint disables automatic deploys intentionally. This prevents a maintainer's

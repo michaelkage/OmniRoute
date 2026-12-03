@@ -3,7 +3,7 @@ services:
     name: omniroute
     runtime: docker
     plan: free
-    dockerfilePath: ./Dockerfile
+    dockerfilePath: ./Dockerfile.render
     dockerContext: .
     healthCheckPath: /api/health
     autoDeployTrigger: off
@@ -20,10 +20,19 @@ services:
       # budget is needed for native SQLite, Next.js, buffers and helper processes.
       - key: OMNIROUTE_MEMORY_MB
         value: "192"
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=256
       - key: OMNI_MAX_CONCURRENT_CONNECTIONS
         value: "4"
-      # Avoid eager catalog construction on the 512 MiB Free instance.
+      # Disable optional schedulers on the 512 MiB Free instance; core API,
+      # database restore and Neon snapshot persistence remain enabled.
+      - key: OMNIROUTE_DISABLE_BACKGROUND_SERVICES
+        value: "1"
       - key: OMNIROUTE_DISABLE_STARTUP_MODEL_CATALOG_WARMUP
+        value: "1"
+      - key: OMNIROUTE_DISABLE_CREDENTIAL_HEALTH_CHECK
+        value: "1"
+      - key: OMNIROUTE_DISABLE_LOCAL_HEALTHCHECK
         value: "1"
       - key: OMNIROUTE_NEON_PERSISTENCE
         value: "1"

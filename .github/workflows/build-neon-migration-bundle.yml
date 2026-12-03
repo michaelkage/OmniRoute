@@ -1,0 +1,49 @@
+name: Build Neon migration Function bundle
+
+on:
+  push:
+    branches: [feat/remote-database-migration]
+    paths:
+      - "neon-migration/**"
+      - ".github/workflows/build-neon-migration-bundle.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neon-migration-bundle
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Function dependencies and bundler
+        working-directory: neon-migration
+        run: npm install --no-audit --no-fund
+      - name: Bundle Function dependencies
+        working-directory: neon-migration
+        run: |
+          mkdir -p dist
+          npx esbuild src/index.mjs --bundle --platform=node --target=node24 --format=esm --packages=bundle --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' --outfile=dist/index.mjs
+          node --check dist/index.mjs
+          zip -j dist/omnimigrate.zip dist/index.mjs
+          base64 -w0 dist/omnimigrate.zip > dist/omnimigrate.zip.b64
+          test -s dist/omnimigrate.zip.b64
+          wc -c dist/omnimigrate.zip dist/omnimigrate.zip.b64
+      - name: Upload deployment bundle and base64 payload
+        uses: actions/upload-artifact@v4
+        with:
+          name: neon-migration-function-bundle
+          path: |
+            neon-migration/dist/omnimigrate.zip
+            neon-migration/dist/omnimigrate.zip.b64
+          if-no-files-found: error
+          retention-days: 2

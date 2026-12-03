@@ -13,7 +13,7 @@ import { toCamelCase } from "../caseMapping";
 export type ColumnValues = Record<string, unknown>;
 type JsonRecord = Record<string, unknown>;
 
-export type JsonImportTable = "api_keys" | "provider_connections";
+export type JsonImportTable = "api_keys" | "provider_connections" | "provider_nodes";
 
 const SAFE_IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 
@@ -50,7 +50,7 @@ function toColumnValue(column: string, value: unknown): unknown {
   if (value === null) return null;
   if (column.endsWith("_json")) {
     if (typeof value === "string") return value;
-    return typeof value === "object" && !Array.isArray(value) ? JSON.stringify(value) : null;
+    return typeof value === "object" ? JSON.stringify(value) : null;
   }
   if (typeof value === "boolean") return value ? 1 : 0;
   if (typeof value === "object") return JSON.stringify(value);
