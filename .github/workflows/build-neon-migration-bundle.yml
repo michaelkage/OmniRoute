@@ -69,9 +69,10 @@ jobs:
             --form "runtime=nodejs24" \
             "${deployment_url}"
           function_url="https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}/branches/${NEON_BRANCH_ID}/functions/omnimigrate"
-          for attempt in $(seq 1 160); do
+          for attempt in $(seq 1 600); do
             response="$(curl --fail-with-body --silent --show-error \
-              --header "Authorization: Bearer ${NEON_API_KEY}" "${function_url}")"
+              --header "Authorization: Bearer ${NEON_API_KEY}" \\
+              --header "Cache-Control: no-cache" "${function_url}?deployment_check=${attempt}")"
             status="$(printf '%s' "${response}" | jq -r '.current_deployment.status // .active_deployment.status // empty')"
             case "${status}" in
               completed) echo "Neon Function deployment completed."; exit 0 ;;
@@ -79,5 +80,5 @@ jobs:
             esac
             sleep 3
           done
-          echo "::error::Timed out waiting for Neon Function deployment."
+          echo "::error::Timed out waiting 30 minutes for Neon Function deployment to become completed."
           exit 1
