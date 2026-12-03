@@ -5,6 +5,16 @@ on:
   push:
     branches: [fix/render-free-tier-runtime-memory]
     paths:
+      - "package.json"
+      - "package-lock.json"
+      - "electron/package.json"
+      - "electron/package-lock.json"
+      - "@omniroute/opencode-plugin/package.json"
+      - "@omniroute/opencode-plugin/package-lock.json"
+      - "@omniroute/opencode-plugin-v2/package.json"
+      - "@omniroute/opencode-plugin-v2/package-lock.json"
+      - "scripts/quality/audit-dependencies.mjs"
+      - ".github/workflows/refresh-security-lockfiles.yml"
   pull_request:
     branches: [main]
     paths:
