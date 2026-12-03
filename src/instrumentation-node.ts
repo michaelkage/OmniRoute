@@ -78,7 +78,7 @@ export function formatStartupMemorySnapshot(
     `rssMb=${mb(usage.rss)} heapUsedMb=${mb(usage.heapUsed)} ` +
     `heapTotalMb=${mb(usage.heapTotal)} heapLimitMb=${mb(heap.heap_size_limit)} ` +
     `externalMb=${mb(usage.external)} arrayBuffersMb=${mb(usage.arrayBuffers)} ` +
-    `nativeResidualMb=${mb(Math.max(0, usage.rss - usage.heapUsed - usage.external))} ` +
+    `nativeResidualMb=${mb(Math.max(0, usage.rss - usage.heapTotal - usage.external))} ` +
     `nativeContexts=${heap.number_of_native_contexts} ` +
     `detachedContexts=${heap.number_of_detached_contexts} ` +
     `activeResources=${activeResources.length} workerResources=${workerResources} ` +
