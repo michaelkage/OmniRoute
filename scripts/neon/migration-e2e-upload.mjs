@@ -140,9 +140,12 @@ async function createMigration(filename, bytes, digest = sha256(bytes)) {
 async function uploadViaBrowser(filename, bytes) {
   const digest = sha256(bytes);
   const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  let context;
   try {
-    const page = await browser.newPage();
-    await page.setBypassCSP(true);
+    // Playwright exposes CSP bypass on BrowserContext creation, not Page.
+    // This bypasses portal CSP only; browser CORS enforcement remains enabled.
+    context = await browser.newContext({ bypassCSP: true });
+    const page = await context.newPage();
     page.setDefaultTimeout(60_000);
     await page.goto(`${PORTAL_ORIGIN}/`, { waitUntil: "domcontentloaded", timeout: 60_000 });
     const result = await page.evaluate(async ({ api, secret, filename, digest, bytes }) => {
@@ -172,6 +175,7 @@ async function uploadViaBrowser(filename, bytes) {
     assert(result.origin === normalizedPortalOrigin, `Unexpected browser origin: ${result.origin}`);
     return result;
   } finally {
+    await context?.close();
     await browser.close();
   }
 }
