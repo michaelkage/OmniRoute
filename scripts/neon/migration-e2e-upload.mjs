@@ -86,12 +86,6 @@ async function createRealSqlite() {
         db.pragma("busy_timeout = 5000");
         db.exec("CREATE TABLE IF NOT EXISTS migration_e2e_sentinel (id INTEGER PRIMARY KEY, value TEXT NOT NULL)");
         db.prepare("INSERT INTO migration_e2e_sentinel(value) VALUES (?)").run("omniroute-render-neon-restore-ok");
-        const checkpoint = db.pragma("wal_checkpoint(TRUNCATE)", { simple: false });
-        if (Array.isArray(checkpoint) && Number(checkpoint[0]?.busy ?? 0) !== 0) {
-          const error = new Error("SQLite WAL checkpoint is busy while the source server is active.");
-          error.code = "SQLITE_BUSY";
-          throw error;
-        }
         db.close();
         databaseReady = true;
       } catch (error) {
@@ -106,9 +100,21 @@ async function createRealSqlite() {
       throw new Error(`Source SQLite database remained locked after 120 seconds: ${lastDatabaseError?.message || "unknown lock"}`);
     }
 
-    // Stop every application-owned SQLite connection before reading the cold
-    // database image. Switching journal modes while the app is alive is unsafe.
+    // Stop every application-owned SQLite connection before checkpointing
+    // and reading the cold database image. TRUNCATE can remain busy while the
+    // live app owns a reader connection, so never wait for it before shutdown.
     await stopChild();
+    let checkpointDb;
+    try {
+      checkpointDb = new Database(dbPath, { timeout: 5_000 });
+      checkpointDb.pragma("busy_timeout = 5000");
+      const checkpoint = checkpointDb.pragma("wal_checkpoint(TRUNCATE)", { simple: false });
+      if (Array.isArray(checkpoint) && Number(checkpoint[0]?.busy ?? 0) !== 0) {
+        throw new Error("SQLite WAL checkpoint remained busy after the source server stopped.");
+      }
+    } finally {
+      try { checkpointDb?.close(); } catch {}
+    }
     const bytes = fs.readFileSync(dbPath);
     assert(bytes.length >= 4096, "Generated SQLite database is below the migration minimum size.");
     process.stdout.write(JSON.stringify({ sourceDatabaseBytes: bytes.length, sqliteCheckpoint: "complete", sourceServer: "stopped" }) + "\\n");
