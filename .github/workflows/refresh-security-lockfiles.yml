@@ -36,6 +36,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Install root validation tools
+        run: npm install --ignore-scripts --no-audit --no-fund
       - name: Refresh root lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Refresh Electron lockfile
