@@ -52,8 +52,8 @@ async function createRealSqlite() {
     OMNIROUTE_HOSTNAME: "127.0.0.1",
     OMNIROUTE_NEON_PERSISTENCE: "0",
     OMNIROUTE_REMOTE_MIGRATION_ID: "",
-    NODE_OPTIONS: "--max-old-space-size=256",
-    OMNIROUTE_MEMORY_MB: "256",
+    NODE_OPTIONS: "--max-old-space-size=192",
+    OMNIROUTE_MEMORY_MB: "192",
     REQUIRE_API_KEY: "false",
   };
   const child = spawn(process.execPath, ["scripts/neon/remote-start.mjs"], { env, stdio: "inherit" });
