@@ -123,7 +123,7 @@ test(
     const mib = 1024 * 1024;
     const line = formatStartupMemorySnapshot(
       "unit-test",
-      { rss: 100 * mib, heapUsed: 20 * mib, heapTotal: 30 * mib, external: 5 * mib, arrayBuffers: 2 * mib, rss: 100 * mib },
+      { rss: 100 * mib, heapUsed: 20 * mib, heapTotal: 30 * mib, external: 5 * mib, arrayBuffers: 2 * mib },
       { heap_size_limit: 256 * mib, number_of_native_contexts: 1, number_of_detached_contexts: 0 } as ReturnType<typeof import("node:v8").getHeapStatistics>,
       ["Worker", "MessagePort"]
     );
