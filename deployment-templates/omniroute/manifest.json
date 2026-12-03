@@ -1,0 +1,69 @@
+{
+  "$schema": "./manifest.schema.json",
+  "schemaVersion": 1,
+  "product": "omniroute",
+  "catalogVersion": "2026-12-02",
+  "templates": [
+    {
+      "id": "render-neon",
+      "version": "1.0.0",
+      "status": "planned",
+      "label": "Render + Neon",
+      "hosting": { "provider": "render", "runtime": "docker", "service": "web" },
+      "database": { "provider": "neon", "engine": "postgres" },
+      "capabilities": ["github-repository", "web-service", "postgres", "object-storage", "serverless-function", "scheduled-cleanup", "health-check"],
+      "requiredConnections": ["github", "render", "neon"],
+      "destructiveByDefault": false,
+      "recovery": ["provider-retry", "lease-recovery", "database-snapshot", "migration-restore"]
+    },
+    {
+      "id": "render-supabase",
+      "version": "1.0.0",
+      "status": "planned",
+      "label": "Render + Supabase",
+      "hosting": { "provider": "render", "runtime": "docker", "service": "web" },
+      "database": { "provider": "supabase", "engine": "postgres" },
+      "capabilities": ["github-repository", "web-service", "postgres", "object-storage", "edge-function", "health-check"],
+      "requiredConnections": ["github", "render", "supabase"],
+      "destructiveByDefault": false,
+      "recovery": ["provider-retry", "lease-recovery", "database-backup"]
+    },
+    {
+      "id": "hostinger-neon",
+      "version": "1.0.0",
+      "status": "planned",
+      "label": "Hostinger VPS + Neon",
+      "hosting": { "provider": "hostinger", "runtime": "docker", "service": "vps" },
+      "database": { "provider": "neon", "engine": "postgres" },
+      "capabilities": ["github-repository", "vps", "ssh-or-provider-api", "docker", "tls", "postgres", "object-storage"],
+      "requiredConnections": ["github", "hostinger", "neon"],
+      "destructiveByDefault": false,
+      "recovery": ["provider-retry", "lease-recovery", "database-snapshot"]
+    },
+    {
+      "id": "hostinger-supabase",
+      "version": "1.0.0",
+      "status": "planned",
+      "label": "Hostinger VPS + Supabase",
+      "hosting": { "provider": "hostinger", "runtime": "docker", "service": "vps" },
+      "database": { "provider": "supabase", "engine": "postgres" },
+      "capabilities": ["github-repository", "vps", "ssh-or-provider-api", "docker", "tls", "postgres", "object-storage"],
+      "requiredConnections": ["github", "hostinger", "supabase"],
+      "destructiveByDefault": false,
+      "recovery": ["provider-retry", "lease-recovery", "database-backup"]
+    },
+    {
+      "id": "docker-local",
+      "version": "1.0.0",
+      "status": "planned",
+      "label": "Local Docker",
+      "hosting": { "provider": "local-agent", "runtime": "docker", "service": "container" },
+      "database": { "provider": "sqlite", "engine": "sqlite" },
+      "capabilities": ["local-agent", "outbound-tls", "docker", "persistent-volume", "health-check"],
+      "requiredConnections": ["github", "local-agent"],
+      "optionalConnections": ["neon", "supabase"],
+      "destructiveByDefault": false,
+      "recovery": ["local-volume-backup", "agent-reenrollment"]
+    }
+  ]
+}

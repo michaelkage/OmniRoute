@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#090d18">
+  <meta name="referrer" content="no-referrer">
+  <meta name="control-plane" content="https://control.omniroute.online">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://control.omniroute.online; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>OmniRoute Setup</title>
+  <link rel="stylesheet" href="./setup.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar"><a class="brand" href="../">OMNIROUTE <span>/ SETUP</span></a><span class="secure">SELF-SERVICE DEPLOYMENT</span></header>
+    <section class="hero">
+      <p class="eyebrow">DEPLOYMENT CONTROL PLANE</p>
+      <h1>Your infrastructure.<br><span>Connected and configured.</span></h1>
+      <p class="lede">Connect GitHub, Render and Neon. Review the exact plan, approve it once, and let OmniRoute provision your deployment.</p>
+    </section>
+    <section class="panel">
+      <div class="section-head"><div><p class="eyebrow">01 / ACCOUNT</p><h2>Sign in</h2></div><span id="authState" class="pill">Not connected</span></div>
+      <p id="identity" class="muted">GitHub sign-in establishes your OmniRoute account. It does not grant access to your hosting or database accounts.</p>
+      <button id="login" type="button">Continue with GitHub <span>↗</span></button>
+      <button id="logout" type="button" class="secondary hidden">Sign out</button>
+    </section>
+    <section id="workspace" class="panel hidden">
+      <div class="section-head"><div><p class="eyebrow">02 / PROVIDERS</p><h2>Connect accounts</h2></div><span class="pill">Encrypted vault</span></div>
+      <p class="muted">Use scoped API keys. They are encrypted by the control plane and never returned to the browser after saving.</p>
+      <div class="provider">
+        <h3>Render</h3><label for="renderToken">Render API key</label>
+        <input id="renderToken" type="password" autocomplete="off" placeholder="Paste a workspace-scoped Render API key">
+        <button id="connectRender" type="button" class="secondary">Connect Render</button>
+        <p id="renderStatus" class="muted"></p>
+      </div>
+      <div class="provider">
+        <h3>Neon</h3><label for="neonToken">Neon API key</label>
+        <input id="neonToken" type="password" autocomplete="off" placeholder="Paste a Neon API key">
+        <button id="connectNeon" type="button" class="secondary">Connect Neon</button>
+        <p id="neonStatus" class="muted"></p>
+      </div>
+      <div class="provider">
+        <h3>Supabase</h3><label for="supabaseToken">Supabase access token</label>
+        <input id="supabaseToken" type="password" autocomplete="off" placeholder="Paste a scoped Supabase Management API token">
+        <button id="connectSupabase" type="button" class="secondary">Connect Supabase</button>
+        <p id="supabaseStatus" class="muted"></p>
+      </div>
+      <div class="provider">
+        <h3>Hostinger VPS</h3><label for="hostingerToken">Hostinger API token</label>
+        <input id="hostingerToken" type="password" autocomplete="off" placeholder="Paste a Hostinger API token">
+        <button id="connectHostinger" type="button" class="secondary">Connect Hostinger</button>
+        <p id="hostingerStatus" class="muted"></p>
+      </div>
+      <div class="provider">
+        <h3>Local machine</h3>
+        <p class="muted">Enroll an outbound-only local runner. It opens no inbound ports and does not accept arbitrary shell commands.</p>
+        <button id="enrollLocal" type="button" class="secondary">Generate one-time enrollment code</button>
+        <div id="agentEnrollment" class="plan hidden"></div>
+      </div>
+    </section>
+    <section id="deploy" class="panel hidden">
+      <div class="section-head"><div><p class="eyebrow">03 / PRESET</p><h2>Render + Neon</h2></div><span class="pill">Free Render plan</span></div>
+      <label for="renderWorkspace">Render workspace</label><select id="renderWorkspace"><option value="">Connect Render first</option></select>
+      <div class="inline">
+        <label class="check"><input id="createNeon" type="checkbox"> Create a new Neon project</label>
+      </div>
+      <div id="existingNeon">
+        <label for="neonProject">Existing Neon project</label><select id="neonProject"><option value="">Connect Neon first</option></select>
+      </div>
+      <div id="newNeon" class="hidden">
+        <label for="neonProjectName">New Neon project name</label><input id="neonProjectName" value="omniroute-production">
+        <label for="neonRegion">Neon region ID</label><input id="neonRegion" value="aws-us-east-2">
+      </div>
+      <label for="serviceName">Render service name</label><input id="serviceName" value="omniroute">
+      <label for="branch">OmniRoute Git branch</label><input id="branch" value="feature/render-free-deployment">
+      <button id="makePlan" type="button">Generate deployment plan <span>→</span></button>
+      <div id="plan" class="plan hidden"></div>
+      <button id="confirm" type="button" class="hidden">Approve and provision <span>↗</span></button>
+      <p id="deployStatus" class="status" role="status" aria-live="polite"></p>
+    </section>
+    <footer>OmniRoute · Provider credentials stay encrypted · Existing databases are never deleted by a deployment</footer>
+  </main>
+  <script type="module" src="./setup.js"></script>
+</body>
+</html>
