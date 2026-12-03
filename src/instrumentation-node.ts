@@ -6,6 +6,7 @@
  * and emit spurious "not supported in Edge Runtime" warnings.
  */
 
+import v8 from "node:v8";
 import { markServerReady, markServerStarting } from "@/lib/serverLifecycle";
 import { isBackgroundServicesDisabled } from "@/lib/env/backgroundServices";
 import { normalizeBootError } from "@/lib/instrumentationBootError";
@@ -47,6 +48,52 @@ export function renameProcessTitle(currentTitle: string): string {
 // one-liner. Re-exported here so existing callers/tests importing it from
 // this module keep working unchanged.
 export { normalizeBootError };
+
+/**
+ * Compact startup memory profile. RSS includes V8, native addons, mapped files
+ * and allocator arenas; external/ArrayBuffer bytes are reported separately so
+ * a heap-only view cannot hide native or buffer pressure.
+ */
+export function formatStartupMemorySnapshot(
+  stage: string,
+  usage: NodeJS.MemoryUsage = process.memoryUsage(),
+  heap: ReturnType<typeof v8.getHeapStatistics> = v8.getHeapStatistics(),
+  activeResources: string[] = process.getActiveResourcesInfo()
+): string {
+  const mb = (bytes: number): number => Math.round(bytes / (1024 * 1024));
+  const resourceCounts = new Map<string, number>();
+  for (const resource of activeResources) {
+    resourceCounts.set(resource, (resourceCounts.get(resource) ?? 0) + 1);
+  }
+  const resources = [...resourceCounts.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([name, count]) => `${name}:${count}`)
+    .join(",");
+  const workerResources = activeResources.filter(
+    (resource) => /worker|messageport/i.test(resource)
+  ).length;
+
+  return (
+    `[STARTUP_MEMORY] stage=${stage} ` +
+    `rssMb=${mb(usage.rss)} heapUsedMb=${mb(usage.heapUsed)} ` +
+    `heapTotalMb=${mb(usage.heapTotal)} heapLimitMb=${mb(heap.heap_size_limit)} ` +
+    `externalMb=${mb(usage.external)} arrayBuffersMb=${mb(usage.arrayBuffers)} ` +
+    `nativeResidualMb=${mb(Math.max(0, usage.rss - usage.heapUsed - usage.external))} ` +
+    `nativeContexts=${heap.number_of_native_contexts} ` +
+    `detachedContexts=${heap.number_of_detached_contexts} ` +
+    `activeResources=${activeResources.length} workerResources=${workerResources} ` +
+    `resourceTypes=${resources || "none"}`
+  );
+}
+
+function logStartupMemorySnapshot(stage: string): void {
+  try {
+    console.info(formatStartupMemorySnapshot(stage));
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[STARTUP_MEMORY] stage=${stage} diagnostics_failed=${message}`);
+  }
+}
 
 // Matches sql.js's raw `throw "Database closed"` (and similarly-worded
 // variants) thrown when a query runs against an already-closed WASM handle —
@@ -592,7 +639,9 @@ export async function registerNodejs(): Promise<void> {
 
   // Register quota fetchers early so combo routing can use real quota-aware
   // scoring for generic providers in the App Router production runtime.
+  logStartupMemorySnapshot("before-quota-fetchers");
   await registerQuotaFetchers();
+  logStartupMemorySnapshot("after-quota-fetchers");
 
   // Readiness probes that keep local-CLI no-auth providers (devin-cli-agentic) out of
   // the auto/* pools until confirmed (#15446). Unregistered probes fail closed.
@@ -613,6 +662,7 @@ export async function registerNodejs(): Promise<void> {
   // free no-op re-read of the same connection — no double-init cost.
   // Restore a missing local SQLite database from Neon before the DB adapter opens it.
   // The feature is explicitly opt-in and remains non-applicable to cloud runtimes.
+  logStartupMemorySnapshot("before-neon-restore");
   const { restoreNeonPersistenceIfNeeded, startNeonPersistence } =
     await import("@/lib/neonPersistence");
   if (process.env.OMNIROUTE_SKIP_NEON_SNAPSHOT_RESTORE === "1") {
@@ -621,7 +671,9 @@ export async function registerNodejs(): Promise<void> {
     await restoreNeonPersistenceIfNeeded();
   }
 
+  logStartupMemorySnapshot("after-neon-restore");
   await ensureDbReadyForBoot();
+  logStartupMemorySnapshot("after-database-ready");
   startNeonPersistence();
 
   // Register the database-backed credential resolver only after SQLite has
@@ -1040,5 +1092,7 @@ export async function registerNodejs(): Promise<void> {
     ]);
   }
 
+  logStartupMemorySnapshot("after-background-startup");
   markServerReady();
+  logStartupMemorySnapshot("server-ready");
 }
