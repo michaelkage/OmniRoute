@@ -19,11 +19,15 @@ import { chmodQuiet, DB_SECRET_DIR_MODE, DB_SECRET_FILE_MODE } from "./filePermi
 import { resetAllDbModuleState } from "./stateReset";
 import {
   DB_BACKUP_SETTINGS_NAMESPACE,
-  DB_BACKUP_MAX_FILES_KEY,
-  DB_BACKUP_RETENTION_DAYS_KEY,
   pruneBackupDirectory,
-  resolveDbBackupRetention,
 } from "./backupRetention";
+import { getDbBackupMaxFiles, getDbBackupRetentionDays } from "./backupSettings";
+export {
+  getDbBackupMaxFiles,
+  getDbBackupRetentionDays,
+  setDbBackupMaxFiles,
+  setDbBackupRetentionDays,
+} from "./backupSettings";
 import { isAutomatedTestProcess } from "@/shared/utils/testProcess";
 import { isEncryptionEnabled } from "./encryption";
 
@@ -34,34 +38,6 @@ type CountRow = { cnt?: number };
 let _lastBackupAt = 0;
 const BACKUP_THROTTLE_MS = 60 * 60 * 1000; // 60 minutes — high-churn pre-write (models.dev pricing) must not copy the whole SQLite file every call (#10351)
 const TRUE_ENV_VALUES = new Set(["1", "true", "yes", "on"]);
-
-function setStoredDbBackupInteger(key: string, value: number, options: { min: number }): void {
-  if (!Number.isInteger(value) || value < options.min) return;
-  const db = getDbInstance();
-  db.prepare("INSERT OR REPLACE INTO key_value (namespace, key, value) VALUES (?, ?, ?)").run(
-    DB_BACKUP_SETTINGS_NAMESPACE,
-    key,
-    JSON.stringify(value)
-  );
-}
-
-/** Persist the operator-chosen "keep latest backups" retention count (#3834). */
-export function setDbBackupMaxFiles(value: number): void {
-  setStoredDbBackupInteger(DB_BACKUP_MAX_FILES_KEY, value, { min: 1 });
-}
-
-export function getDbBackupMaxFiles() {
-  return resolveDbBackupRetention(getDbInstance()).maxFiles;
-}
-
-/** Persist the operator-chosen age-based backup retention window. */
-export function setDbBackupRetentionDays(value: number): void {
-  setStoredDbBackupInteger(DB_BACKUP_RETENTION_DAYS_KEY, value, { min: 0 });
-}
-
-export function getDbBackupRetentionDays() {
-  return resolveDbBackupRetention(getDbInstance()).retentionDays;
-}
 
 const KEY_FINGERPRINT_KEY = "keyFingerprint";
 

@@ -11,8 +11,6 @@
  * Uses Promise.allSettled so one slow/down node doesn't block others.
  */
 
-import { getCachedProviderNodes, getCachedRawProviderConnections } from "@/lib/db/readCache";
-import { getAllCustomModels, getAllSyncedAvailableModels } from "@/lib/db/models";
 import { nodeTypeFromId } from "@/lib/db/providerNodeSelect";
 import { isLocalProviderNodeHost } from "@/shared/network/localNodeHosts";
 import { isAutomatedTestProcess } from "@/shared/utils/testProcess";
@@ -235,11 +233,17 @@ export async function sweep(): Promise<void> {
   try {
     let nodes: LocalProviderNode[];
     try {
+      // Keep DB/model catalog modules out of the request-serving process until
+      // an enabled local-provider health sweep actually needs them.
+      const [readCache, models] = await Promise.all([
+        import("@/lib/db/readCache"),
+        import("@/lib/db/models"),
+      ]);
       const [rawNodes, rawConnections, customModels, syncedModels] = await Promise.all([
-        getCachedProviderNodes(),
-        getCachedRawProviderConnections({ isActive: true }),
-        getAllCustomModels(),
-        getAllSyncedAvailableModels(),
+        readCache.getCachedProviderNodes(),
+        readCache.getCachedRawProviderConnections({ isActive: true }),
+        models.getAllCustomModels(),
+        models.getAllSyncedAvailableModels(),
       ]);
       nodes = selectRoutableLocalNodes(
         Array.isArray(rawNodes) ? rawNodes : [],

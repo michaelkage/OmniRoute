@@ -67,6 +67,9 @@
   },
   "overrides": {
     "esbuild": "^0.28.1",
-    "zod": "$zod"
+    "zod": "$zod",
+    "cross-spawn": "^7.1.0",
+    "tar": "^8.0.0",
+    "ws": "^8.23.0"
   }
 }

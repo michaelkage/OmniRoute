@@ -85,6 +85,20 @@ export function auditDependencies({
       writeFileSync(reportPath, JSON.stringify(evaluated.report, null, 2) + "\n");
     }
     const { report, ...summary } = evaluated;
+    const summarizeAdvisories = (severity) =>
+      Object.entries(report?.vulnerabilities || {})
+        .filter(([, advisory]) => advisory?.severity === severity)
+        .map(([name, advisory]) => ({
+          name,
+          range: advisory.range,
+          direct: advisory.isDirect,
+          fixAvailable: advisory.fixAvailable,
+          via: (advisory.via || []).map((item) =>
+            typeof item === "string" ? item : { name: item.name, title: item.title, url: item.url, range: item.range }
+          ),
+        }));
+    const criticalAdvisories = summarizeAdvisories("critical");
+    const highAdvisories = summarizeAdvisories("high");
     return {
       scope,
       lockSha256,
@@ -92,6 +106,8 @@ export function auditDependencies({
       finishedAt: new Date().toISOString(),
       exitCode: result.status,
       ...summary,
+      ...(criticalAdvisories.length ? { criticalAdvisories } : {}),
+      ...(highAdvisories.length ? { highAdvisories } : {}),
       ...(reportPath ? { reportPath } : {}),
     };
   });
@@ -114,10 +130,21 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
     console.log(
       `[audit:deps] ${result.scope}: ${result.state} ${result.counts ? JSON.stringify(result.counts) : result.reason}`
     );
-    if (result.counts?.high)
+    if (result.counts?.high) {
       console.log(
         `::warning::${result.scope}: ${result.counts.high} high-severity advisory records (current policy: warning)`
       );
+      for (const advisory of result.highAdvisories || []) {
+        console.log(
+          `[audit:deps] HIGH ${result.scope}: ${advisory.name} range=${advisory.range} direct=${advisory.direct} fixAvailable=${JSON.stringify(advisory.fixAvailable)} via=${JSON.stringify(advisory.via)}`
+        );
+      }
+    }
+    for (const advisory of result.criticalAdvisories || []) {
+      console.log(
+        `[audit:deps] CRITICAL ${result.scope}: ${advisory.name} range=${advisory.range} direct=${advisory.direct} fixAvailable=${JSON.stringify(advisory.fixAvailable)} via=${JSON.stringify(advisory.via)}`
+      );
+    }
   }
   console.log(`dependencyAudit=${report.complete ? (report.ok ? "PASS" : "FAIL") : "INCOMPLETE"}`);
   process.exitCode = !report.complete ? 2 : report.ok ? 0 : 1;

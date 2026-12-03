@@ -70,6 +70,7 @@
   "overrides": {
     "esbuild": "^0.28.1",
     "toml": "^5.0.1",
-    "zod": "$zod"
+    "zod": "$zod",
+    "cross-spawn": "^7.1.0"
   }
 }

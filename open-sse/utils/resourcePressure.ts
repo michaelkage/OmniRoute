@@ -1,3 +1,4 @@
+import v8 from "node:v8";
 import { markLocalProcessPressureResponse } from "./localPressureResponse.ts";
 import { checkHeapPressureGuard, HEAP_PRESSURE_THRESHOLD_MB } from "./heapPressure.ts";
 import { buildErrorBody } from "./error.ts";
@@ -119,15 +120,29 @@ function logCriticalTransitionDiagnostics(
   signals: ResourceSignals | null
 ): void {
   const usage = process.memoryUsage();
+  const heap = v8.getHeapStatistics();
+  const activeResources = process.getActiveResourcesInfo();
+  const workerResources = activeResources.filter((resource) =>
+    /worker|messageport/i.test(resource)
+  ).length;
   const cgroup = signals?.cgroup;
   console.warn(
     `[resourcePressure] entered critical (reason=${reason}) ` +
       formatPressureDetail({
         heapUsedMb: Math.round(usage.heapUsed / MB),
         heapTotalMb: Math.round(usage.heapTotal / MB),
+        heapLimitMb: Math.round(heap.heap_size_limit / MB),
         rssMb: Math.round(usage.rss / MB),
         externalMb: Math.round(usage.external / MB),
         arrayBuffersMb: Math.round(usage.arrayBuffers / MB),
+        nativeResidualMb: Math.round(
+          Math.max(0, usage.rss - usage.heapUsed - usage.external) / MB
+        ),
+        nativeContexts: heap.number_of_native_contexts,
+        detachedContexts: heap.number_of_detached_contexts,
+        activeResources: activeResources.length,
+        workerResources,
+        resourceTypes: [...new Set(activeResources)].join(",") || "none",
         cgroupCurrentMb: cgroup?.currentBytes != null ? Math.round(cgroup.currentBytes / MB) : null,
         cgroupFileMb: cgroup?.fileBytes != null ? Math.round(cgroup.fileBytes / MB) : null,
         cgroupMaxMb: cgroup?.maxBytes != null ? Math.round(cgroup.maxBytes / MB) : null,

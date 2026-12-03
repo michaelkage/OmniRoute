@@ -163,6 +163,14 @@ jobs:
       # so an advisory published during the batch's CI cannot throw the batch out.
       - run: npm run audit:deps
         continue-on-error: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/omni-queue/') }}
+      - name: Upload dependency audit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit-reports
+          path: _artifacts/dependency-audit/
+          if-no-files-found: warn
+          retention-days: 7
       # The cache, the JSON report and its upload run even when a step above failed:
       # quality-gate still runs on a failed lint job and its ESLint download is strict, so a
       # missing artifact would skip the complexity / duplication / dead-code ratchets too.

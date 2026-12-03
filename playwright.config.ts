@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const dashboardPort = process.env.DASHBOARD_PORT || process.env.PORT || "20128";
-const dashboardBaseUrl = `http://localhost:${dashboardPort}`;
+const remoteBaseUrl = process.env.E2E_BASE_URL?.replace(/\/+$/, "");
+const dashboardBaseUrl = remoteBaseUrl || `http://localhost:${dashboardPort}`;
 const webServerReadyUrl = `${dashboardBaseUrl}/api/monitoring/health`;
 const playwrightServerMode = process.env.OMNIROUTE_PLAYWRIGHT_SERVER_MODE || "start";
 const playwrightWebServerTimeout = Number.parseInt(
@@ -66,7 +67,7 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  webServer: {
+  webServer: remoteBaseUrl ? undefined : {
     command: `${JSON.stringify(process.execPath)} scripts/dev/run-next-playwright.mjs ${playwrightServerMode}`,
     url: webServerReadyUrl,
     reuseExistingServer: !process.env.CI,

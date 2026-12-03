@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ensureDbReadyForBoot } from "../../src/instrumentation-node";
+import { ensureDbReadyForBoot, formatStartupMemorySnapshot } from "../../src/instrumentation-node";
 
 // Regression guard for #7773: on Termux/Android, when the whole SQLite driver
 // cascade (better-sqlite3 -> node:sqlite -> sql.js) fails at boot,
@@ -113,3 +113,35 @@ test("ensureDbReadyForBoot does not log anything extra on a clean successful boo
     restore();
   }
 });
+
+
+
+
+test(
+  "startup memory profile separates V8, external, native residual and worker resources",
+  () => {
+    const mib = 1024 * 1024;
+    const line = formatStartupMemorySnapshot(
+      "unit-test",
+      { rss: 100 * mib, heapUsed: 20 * mib, heapTotal: 30 * mib, external: 5 * mib, arrayBuffers: 2 * mib },
+      { heap_size_limit: 256 * mib, number_of_native_contexts: 1, number_of_detached_contexts: 0 } as ReturnType<typeof import("node:v8").getHeapStatistics>,
+      ["Worker", "MessagePort"]
+    );
+    for (const field of [
+      "stage=unit-test",
+      "rssMb=100",
+      "heapUsedMb=20",
+      "heapTotalMb=30",
+      "heapLimitMb=256",
+      "externalMb=5",
+      "arrayBuffersMb=2",
+      "nativeResidualMb=65",
+      "nativeContexts=1",
+      "detachedContexts=0",
+      "activeResources=2",
+      "workerResources=2",
+    ]) {
+      assert.ok(line.includes(field), `expected startup memory profile to include ${field}`);
+    }
+  }
+);
