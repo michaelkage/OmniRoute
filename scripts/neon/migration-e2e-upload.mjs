@@ -48,6 +48,8 @@ async function createRealSqlite() {
     DATA_DIR: dir,
     PORT: String(port),
     HOSTNAME: "127.0.0.1",
+    HOST: "127.0.0.1",
+    OMNIROUTE_HOSTNAME: "127.0.0.1",
     OMNIROUTE_NEON_PERSISTENCE: "0",
     OMNIROUTE_REMOTE_MIGRATION_ID: "",
     NODE_OPTIONS: "--max-old-space-size=256",
