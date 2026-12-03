@@ -2,7 +2,7 @@ name: Build Neon migration Function bundle
 
 on:
   push:
-    branches: [feat/remote-database-migration]
+    branches: [feat/remote-database-migration, fix/neon-migration-cors-isolation]
     paths:
       - "neon-migration/**"
       - ".github/workflows/build-neon-migration-bundle.yml"
@@ -28,6 +28,9 @@ jobs:
       - name: Install Function dependencies and bundler
         working-directory: neon-migration
         run: npm install --no-audit --no-fund
+      - name: Test migration contracts and restore lease ownership
+        working-directory: neon-migration
+        run: npm test
       - name: Bundle Function dependencies
         working-directory: neon-migration
         run: |
@@ -47,3 +50,57 @@ jobs:
             neon-migration/dist/omnimigrate.zip.b64
           if-no-files-found: error
           retention-days: 2
+
+      - name: Deploy Function to disposable Neon branch
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: wild-hall-87739457
+          NEON_BRANCH_ID: br-muddy-meadow-be995guo
+        run: |
+          set -euo pipefail
+          if [ -z "${NEON_API_KEY}" ]; then
+            echo "::error::Set the NEON_API_KEY repository secret."
+            exit 1
+          fi
+          deployment_url="https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}/branches/${NEON_BRANCH_ID}/functions/omnimigrate/deployments"
+          deploy_response="$(curl --fail-with-body --silent --show-error --request POST \
+            --header "Authorization: Bearer ${NEON_API_KEY}" \
+            --header "Accept: application/json" \
+            --form "zip=@neon-migration/dist/omnimigrate.zip;type=application/zip" \
+            --form "runtime=nodejs24" \
+            "${deployment_url}")"
+          deployment_id="$(printf '%s' "${deploy_response}" | jq -r '.deployment.id // .id // empty')"
+          if [ -z "${deployment_id}" ]; then
+            printf '%s\n' "${deploy_response}" | jq .
+            echo "::error::Neon API did not return a deployment id."
+            exit 1
+          fi
+          echo "Accepted Neon Function deployment id=${deployment_id}."
+          function_url="https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}/branches/${NEON_BRANCH_ID}/functions/omnimigrate"
+          for attempt in $(seq 1 600); do
+            response="$(curl --fail-with-body --silent --show-error \
+              --header "Authorization: Bearer ${NEON_API_KEY}" \
+              --header "Accept: application/json" \
+              --header "Cache-Control: no-cache" "${function_url}?deployment_check=${attempt}")"
+            status="$(printf '%s' "${response}" | jq -r --arg id "${deployment_id}" '
+              if ((.current_deployment.id | tostring) == $id) then .current_deployment.status
+              elif ((.active_deployment.id | tostring) == $id) then .active_deployment.status
+              else "not-current"
+              end
+            ')"
+            if [ "${status}" = "completed" ]; then
+              echo "Neon Function deployment ${deployment_id} completed and is active."
+              exit 0
+            fi
+            if [ "${status}" = "failed" ]; then
+              printf '%s\n' "${response}" | jq .
+              echo "::error::Neon Function deployment ${deployment_id} failed."
+              exit 1
+            fi
+            if [ $((attempt % 20)) -eq 0 ]; then
+              echo "Waiting for Neon deployment ${deployment_id}; status=${status} attempt=${attempt}/600."
+            fi
+            sleep 3
+          done
+          echo "::error::Timed out waiting 30 minutes for Neon Function deployment ${deployment_id}."
+          exit 1

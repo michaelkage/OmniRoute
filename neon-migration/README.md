@@ -21,7 +21,7 @@ The API exposes only one logical installation (`primary`). Do not reuse this key
    During `neon link`, select the disposable test branch explicitly. Confirm the linked branch in `.neon` before running `neon config plan` or `neon deploy`; do not link the production branch for the first test.
 4. Add `OMNIROUTE_MIGRATION_SECRET` to the ignored local env file. Set `OMNIROUTE_MIGRATION_PORTAL_ORIGIN` to the exact GitHub Pages origin, without a path.
 5. Review `neon config plan`, then deploy the declared function, bucket, and scheduled cleanup trigger with `neon deploy --env .env.local` (or the env file actually used by your Neon CLI). If Neon returns `404 function triggers not available for this project`, deploy the Function separately with `neon functions deploy omnimigrate --src src/index.mjs`; the authenticated `/v1/admin/cleanup` endpoint remains available for manual cleanup until Function Triggers are enabled.
-6. Apply the exact-origin CORS rule to the disposable branch bucket with `npm run configure-cors` after `neon env pull`; the script reads `.env.local` and allows only the configured Pages origin.
+6. Apply the exact-origin CORS rule to the disposable branch bucket with `npm run configure-cors` after `neon env pull`; the script reads `.env.local`, writes only the required PUT/GET methods and signed upload headers for the configured Pages origin, then reads the policy back and fails closed if it does not match. CORS provisioning is deliberately separate from Function startup: a bucket-policy error must never make the authenticated migration API unavailable.
 7. Retrieve the deployed endpoint with `neon functions get omnimigrate` and use its `invocation_url`.
 8. Set the same secret and the Function invocation URL in Render as `OMNIROUTE_MIGRATION_SECRET` and `OMNIROUTE_MIGRATION_API_URL`. Add `OMNIROUTE_REMOTE_MIGRATION_ID` only when you intentionally want that Render service to restore a specific uploaded migration.
 9. Never commit the env file or paste the secret into an issue, pull request, or deployment log.
@@ -48,3 +48,18 @@ SQLite uploads are capped at 128 MiB on the Render Free profile to bound restore
 - The API metadata checksum is a client declaration; the Render bootstrap independently hashes the actual downloaded bytes. Do not treat finalize alone as cryptographic file validation.
 - Remote restore runs only when `OMNIROUTE_REMOTE_MIGRATION_ID` is explicitly configured and no local database exists.
 - Do not configure the production Render service until the disposable branch end-to-end test, restore rollback test, and memory test pass.
+
+
+## Restore lease ownership
+
+A successful `POST /v1/migrations/:id/claim` response includes an opaque `claimToken` UUID. The token belongs to that individual claim, not to the migration or installation.
+
+Every lease mutation must send the token in its JSON body:
+
+```json
+{ "claimToken": "the-token-returned-by-claim" }
+```
+
+This applies to `renew`, `complete`, and `fail`. The API checks the token, installation ID, restoring state, and unexpired lease in the same SQL update. A stale worker therefore receives `409` and cannot extend, complete, or fail a lease acquired by another worker.
+
+The Render bootstrap stores the token in the private migration marker beside the installed database metadata. A restarted process may resume only the lease represented by its own marker. Tokens are not returned by the status endpoint and must never be written to application logs. Completing or failing a claim clears the token and lease timestamp.

@@ -2,10 +2,18 @@ name: Render import, Neon recovery, and deployment validation
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/neon-migration-cors-isolation
+      - fix/neon-restore-lease-and-snapshot-guards
+    paths:
+      - "neon-migration/**"
+      - ".github/workflows/render-deployment-validation.yml"
   pull_request:
     branches:
       - feature/render-free-deployment
       - feat/remote-database-migration
+      - fix/neon-migration-cors-isolation
     paths:
       - "src/app/api/db-backups/import/**"
       - "src/lib/neonPersistence.ts"
