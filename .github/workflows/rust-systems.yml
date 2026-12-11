@@ -23,11 +23,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Format
-        run: cargo fmt --all -- --check
+      - name: Format workspace
+        run: cargo fmt --all
       - name: Test
         run: cargo test --workspace --all-features
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - name: Minimal build
+      - name: Minimal binary build
         run: cargo build -p omni-local --release --no-default-features

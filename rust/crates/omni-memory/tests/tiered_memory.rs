@@ -1,0 +1,40 @@
+use omni_memory::{MemoryConfig, MemoryTier, TieredMemory};
+use std::path::PathBuf;
+
+fn manager() -> Result<TieredMemory, Box<dyn std::error::Error>> {
+    let path = std::env::temp_dir().join(format!(
+        "omni-memory-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()
+    ));
+    Ok(TieredMemory::new(MemoryConfig {
+        hot_capacity_bytes: 4,
+        ram_capacity_bytes: 4,
+        disk_directory: PathBuf::from(path),
+    })?)
+}
+
+#[test]
+fn spills_hot_to_ram_then_disk_and_prefetches() -> Result<(), Box<dyn std::error::Error>> {
+    let mut memory = manager()?;
+    memory.insert(1, vec![1; 4], MemoryTier::Hot)?;
+    memory.insert(2, vec![2; 4], MemoryTier::Hot)?;
+    assert_eq!(memory.tier_of(1), Some(MemoryTier::Ram));
+    memory.insert(3, vec![3; 4], MemoryTier::Hot)?;
+    assert_eq!(memory.tier_of(1), Some(MemoryTier::Disk));
+    assert_eq!(memory.get(1)?, vec![1; 4]);
+    memory.prefetch_to_ram(1)?;
+    assert_eq!(memory.tier_of(1), Some(MemoryTier::Ram));
+    assert!(memory.metrics().swaps > 0);
+    Ok(())
+}
+
+#[test]
+fn pinned_blocks_are_not_evicted() -> Result<(), Box<dyn std::error::Error>> {
+    let mut memory = manager()?;
+    memory.insert(1, vec![1; 4], MemoryTier::Hot)?;
+    memory.pin(1, true)?;
+    memory.insert(2, vec![2; 4], MemoryTier::Hot)?;
+    assert_eq!(memory.tier_of(1), Some(MemoryTier::Hot));
+    Ok(())
+}

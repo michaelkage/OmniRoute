@@ -208,9 +208,9 @@ impl TieredMemory {
     }
 
     fn spill_to_disk(&mut self, id: u64) -> Result<(), MemoryError> {
-        let mut entry = self.entries.remove(&id).ok_or(MemoryError::MissingBlock(id))?;
-        self.persist_to_disk(id, &mut entry)?;
-        self.entries.insert(id, entry);
+        let entry = self.entries.get_mut(&id).ok_or(MemoryError::MissingBlock(id))?;
+        self.persist_to_disk(id, entry)?;
+        self.refresh_resident_bytes();
         Ok(())
     }
 
