@@ -599,6 +599,34 @@ jobs:
       - name: Agent-skills generator sync (SKILL.md gerado ≡ catálogo)
         run: npm run check:agent-skills-sync
 
+  rust-systems:
+    name: Rust systems workspace
+    needs: [changes]
+    if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && needs.changes.outputs.code == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+      - name: Format Rust workspace
+        working-directory: rust
+        run: cargo fmt --all
+      - name: Test Rust workspace
+        working-directory: rust
+        run: cargo test --workspace --all-features
+      - name: Clippy Rust workspace
+        working-directory: rust
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Build minimal local binary
+        working-directory: rust
+        run: cargo build -p omni-local --release --no-default-features
+
   admission-verdict:
     name: Gate / Quality
     if: ${{ always() }}
@@ -612,6 +640,7 @@ jobs:
       - fast-unit
       - lint-guard
       - merge-integrity
+      - rust-systems
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

@@ -34,7 +34,7 @@ fn pinned_blocks_are_not_evicted() -> Result<(), Box<dyn std::error::Error>> {
     let mut memory = manager()?;
     memory.insert(1, vec![1; 4], MemoryTier::Hot)?;
     memory.pin(1, true)?;
-    memory.insert(2, vec![2; 4], MemoryTier::Hot)?;
+    memory.insert(2, vec![2; 5], MemoryTier::Hot)?;
     assert_eq!(memory.tier_of(1), Some(MemoryTier::Hot));
     Ok(())
 }
