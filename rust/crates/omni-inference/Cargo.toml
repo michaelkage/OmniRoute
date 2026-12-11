@@ -1,0 +1,20 @@
+[package]
+name = "omni-inference"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["cpu"]
+cpu = []
+cuda = []
+metal = []
+vulkan = []
+tracing = []
+
+[dependencies]
+omni-quant = { path = "../omni-quant" }
+
+[lints]
+workspace = true

@@ -1,0 +1,36 @@
+# OmniRoute Rust systems layer
+
+This workspace is an optional systems runtime alongside OmniRoute's existing TypeScript/Node.js gateway. It does not replace the current provider pipeline or change existing API contracts.
+
+## Crate map
+
+- `omni-quant`: packed low-bit formats, calibration and integer dot products. No runtime or accelerator dependency.
+- `omni-inference`: model-file boundary, tokenizer/forward-pass traits, CPU reference backend and streaming generation hooks. Accelerator features are opt-in.
+- `omni-memory`: tier-aware KV/weight block residency, eviction policy and deterministic counters.
+- `omni-gateway`: provider health/capacity selection, prompt-prefix cache and bounded micro-batching primitives.
+- `omni-cli`: optional single-binary entry point that composes the libraries.
+
+## Dependency policy
+
+The libraries use the Rust standard library by default. Hardware integrations must be feature-gated and isolated behind backend traits. No CUDA, Metal, Vulkan, ONNX, Candle, Burn, or other heavyweight ML framework is enabled by default. The initial CPU implementation is a reference backend, not a claim of production-grade transformer kernels.
+
+## Build and test
+
+From this directory:
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo build -p omni-local --release
+```
+
+Use `--no-default-features` for minimal builds. Accelerator feature names are reserved for separately implemented driver adapters; enabling a feature does not silently pretend a driver exists.
+
+## Phases
+
+1. Quantization primitives and inference/backend contracts.
+2. Tiered memory manager with bounded paging and telemetry.
+3. Gateway routing, cache and batch primitives.
+4. CLI composition, Node integration contract, benchmarks and hardware-specific adapters.
+
+The initial implementation intentionally does not add a second HTTP API until the request/stream contract has been tested against OmniRoute's existing OpenAI-compatible `/v1/chat/completions` route.

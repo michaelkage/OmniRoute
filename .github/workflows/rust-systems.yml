@@ -1,0 +1,33 @@
+name: Rust systems layer
+
+on:
+  push:
+    branches: [release/v3.8.52, feat/rust-local-inference-stack]
+    paths: ["rust/**", ".github/workflows/rust-systems.yml"]
+  pull_request:
+    paths: ["rust/**", ".github/workflows/rust-systems.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Test
+        run: cargo test --workspace --all-features
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Minimal build
+        run: cargo build -p omni-local --release --no-default-features
