@@ -64,6 +64,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install Neon migration Function dependencies
+        working-directory: neon-migration
+        run: npm install --no-audit --no-fund
+
       - name: Validate Render-specific Docker image stays synchronized
         run: node scripts/render/generate-dockerfile.mjs
       - name: Check Neon helper and migration API syntax
@@ -90,7 +94,6 @@ jobs:
       - name: Build deployable Neon Function bundle
         working-directory: neon-migration
         run: |
-          npm install --no-audit --no-fund
           mkdir -p dist
           npx esbuild src/index.mjs --bundle --platform=node --target=node24 --format=esm --packages=bundle --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' --outfile=dist/index.mjs
           node --check dist/index.mjs
