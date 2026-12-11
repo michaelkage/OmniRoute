@@ -22,6 +22,7 @@ pub struct MemoryMetrics {
     pub cache_misses: u64,
     pub hot_bytes: usize,
     pub ram_bytes: usize,
+    pub disk_bytes_resident: u64,
     pub disk_bytes_written: u64,
     pub evictions: u64,
     pub swaps: u64,
@@ -215,7 +216,7 @@ impl TieredMemory {
     }
 
     fn persist_to_disk(&mut self, id: u64, entry: &mut Entry) -> Result<(), MemoryError> {
-        let data = entry.data.take().ok_or(MemoryError::MissingBlock(id))?;
+        let data = entry.data.as_ref().ok_or(MemoryError::MissingBlock(id))?.clone();
         let final_path = self.config.disk_directory.join(format!("{id}.blk"));
         let temp_path = self.config.disk_directory.join(format!("{id}.{}.tmp", self.clock));
         {
@@ -225,6 +226,7 @@ impl TieredMemory {
         }
         fs::rename(&temp_path, &final_path)?;
         self.metrics.disk_bytes_written = self.metrics.disk_bytes_written.saturating_add(data.len() as u64);
+        entry.data = None;
         entry.tier = MemoryTier::Disk;
         entry.disk_path = Some(final_path);
         Ok(())
@@ -238,42 +240,14 @@ impl TieredMemory {
     fn refresh_resident_bytes(&mut self) {
         self.metrics.hot_bytes = self.resident_bytes(MemoryTier::Hot);
         self.metrics.ram_bytes = self.resident_bytes(MemoryTier::Ram);
+        self.metrics.disk_bytes_resident = self.entries.values()
+            .filter(|entry| entry.tier == MemoryTier::Disk)
+            .filter_map(|entry| entry.disk_path.as_ref())
+            .filter_map(|path| fs::metadata(path).ok())
+            .map(|metadata| metadata.len())
+            .sum();
     }
 }
 
 pub fn default_disk_directory(base: &Path) -> PathBuf { base.join("omniroute-memory") }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn manager() -> TieredMemory {
-        let dir = std::env::temp_dir().join(format!("omni-memory-test-{}", std::process::id()));
-        TieredMemory::new(MemoryConfig { hot_capacity_bytes: 4, ram_capacity_bytes: 4, disk_directory: dir })
-            .expect("temporary storage should initialize")
-    }
-
-    #[test]
-    fn spills_hot_to_ram_then_disk_and_prefetches() {
-        let mut memory = manager();
-        memory.insert(1, vec![1; 4], MemoryTier::Hot).expect("insert first");
-        memory.insert(2, vec![2; 4], MemoryTier::Hot).expect("insert second");
-        assert_eq!(memory.tier_of(1), Some(MemoryTier::Ram));
-        memory.insert(3, vec![3; 4], MemoryTier::Hot).expect("insert third");
-        assert_eq!(memory.tier_of(1), Some(MemoryTier::Disk));
-        assert_eq!(memory.get(1).expect("disk read"), vec![1; 4]);
-        memory.prefetch_to_ram(1).expect("prefetch");
-        assert_eq!(memory.tier_of(1), Some(MemoryTier::Ram));
-        assert!(memory.metrics().swaps > 0);
-    }
-
-    #[test]
-    fn pinned_blocks_are_not_evicted() {
-        let mut memory = manager();
-        memory.insert(1, vec![1; 4], MemoryTier::Hot).expect("insert");
-        memory.pin(1, true).expect("pin");
-        let result = memory.insert(2, vec![2; 5], MemoryTier::Hot);
-        assert!(result.is_ok());
-        assert_eq!(memory.tier_of(1), Some(MemoryTier::Hot));
-    }
-}

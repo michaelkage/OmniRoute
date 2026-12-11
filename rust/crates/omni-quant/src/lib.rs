@@ -1,6 +1,6 @@
 //! Packed low-bit quantization primitives.
 //!
-//! INT4 uses two's-complement nibbles. INT2 uses two's-complement 2-bit lanes.
+//! INT4 uses two's-complement nibbles. INT2 uses signed ternary lanes (0, +1, -1).
 //! Ternary weights use 2-bit codes (00 = 0, 01 = +1, 11 = -1; 10 is rejected).
 //! The ternary representation is commonly described as ~1.58 bits of information
 //! per weight, but its byte packing necessarily consumes two physical bits per value.
