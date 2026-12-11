@@ -5,15 +5,8 @@ import { hashReadableBody } from "./stream-hash.mjs";
 import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
 import { parseTriggerDelivery } from "@neon/functions/triggers";
-import {
-  S3Client,
-  PutObjectCommand,
-  HeadObjectCommand,
-  GetObjectCommand,
-  DeleteObjectCommand,
-  PutBucketCorsCommand,
-  GetBucketCorsCommand,
-} from "@aws-sdk/client-s3";
+import { PutObjectCommand, HeadObjectCommand, GetObjectCommand, DeleteObjectCommand, PutBucketCorsCommand, GetBucketCorsCommand } from "@aws-sdk/client-s3";
+import { createMigrationStorageClient } from "./storage-client.mjs";
 import { buildMigrationCorsConfiguration, migrationCorsAllows } from "./cors.mjs";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { parsePositiveInteger, validFormat, validDigest, validId, matchesBearerSecret } from "./contracts.mjs";
@@ -28,15 +21,7 @@ const CLAIM_LEASE_SECONDS = 900;
 const MIGRATION_PREFIX = "omniroute/migrations/";
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3, idleTimeoutMillis: 10_000 });
 attachDatabasePool(pool);
-const s3 = new S3Client({
-  region: process.env.AWS_REGION || "us-east-2",
-  endpoint: process.env.AWS_ENDPOINT_URL_S3,
-  forcePathStyle: true,
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
-  },
-});
+const s3 = createMigrationStorageClient();
 
 let schemaReady;
 function json(data, status = 200, headers = {}) {
