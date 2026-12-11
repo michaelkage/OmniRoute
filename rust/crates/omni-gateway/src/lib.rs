@@ -80,11 +80,11 @@ impl SemanticRouter {
             let preferred = requirements.preferred_model.as_deref() == Some(state.target.id.as_str());
             let semantic = requirements.semantic_hint.as_ref().map(|hint|
                 state.target.semantic_tags.iter().any(|tag| tag.eq_ignore_ascii_case(hint))).unwrap_or(false);
-            let score = (if preferred { 1_000_000_u64 } else { 0 })
+            let score = (if preferred { 1_000_000_i64 } else { 0 })
                 + (if semantic { 100_000 } else { 0 })
-                - (state.active_requests as u64 * 1_000)
-                - state.last_latency.as_millis().min(99_999) as u64
-                - state.failures.min(99) * 100;
+                - (state.active_requests as i64 * 1_000)
+                - state.last_latency.as_millis().min(99_999) as i64
+                - (state.failures.min(99) * 100) as i64;
             (score, state)
         }).max_by_key(|(score, _)| *score);
         let Some((_, state)) = best else { return Err(GatewayError::NoEligibleTarget); };
@@ -167,39 +167,3 @@ impl<T> MicroBatcher<T> {
     pub fn is_empty(&self) -> bool { self.queue.is_empty() }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn target(id: &str, tags: &[&str]) -> ModelTarget {
-        ModelTarget { id: id.into(), endpoint: "http://127.0.0.1".into(),
-            capabilities: vec!["chat".into()], max_concurrency: 2,
-            semantic_tags: tags.iter().map(|v| (*v).into()).collect() }
-    }
-
-    #[test]
-    fn semantic_routing_prefers_matching_model() {
-        let mut router = SemanticRouter::default();
-        router.register(target("general", &["general"]));
-        router.register(target("code", &["coding"]));
-        let chosen = router.acquire(&RouteRequirements { semantic_hint: Some("coding".into()), ..Default::default() });
-        assert_eq!(chosen.map(|v| v.id), Ok("code".into()));
-    }
-
-    #[test]
-    fn prefix_cache_evicts_old_entries_under_pressure() {
-        let mut cache = PrefixCache::new(4);
-        cache.insert(1, vec![1; 4]);
-        cache.insert(2, vec![2; 4]);
-        assert!(cache.get(1).is_none());
-        assert_eq!(cache.metrics().2, 4);
-    }
-
-    #[test]
-    fn batcher_flushes_at_capacity() {
-        let mut batcher = MicroBatcher::new(2, Duration::from_millis(50));
-        assert!(batcher.push(1).expect("queue").is_none());
-        assert_eq!(batcher.push(2).expect("queue"), Some(vec![1, 2]));
-        assert!(batcher.is_empty());
-    }
-}

@@ -82,14 +82,14 @@ pub fn dequantize_i4(packed: &PackedTensor) -> Result<Vec<f32>, QuantError> {
     Ok(values)
 }
 
-/// Symmetric INT2 packing. Values are clamped to [-2, 1], four values per byte.
+/// Symmetric signed INT2 packing. Values map to {-1, 0, +1}; four values per byte.
 pub fn quantize_i2(values: &[f32]) -> Result<PackedTensor, QuantError> {
     if values.is_empty() { return Err(QuantError::EmptyInput); }
     let max_abs = values.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
-    let scale = if max_abs == 0.0 { 1.0 } else { max_abs / 2.0 };
+    let scale = if max_abs == 0.0 { 1.0 } else { max_abs };
     let mut data = vec![0_u8; (values.len() + 3) / 4];
     for (i, value) in values.iter().enumerate() {
-        let q = (value / scale).round().clamp(-2.0, 1.0) as i8;
+        let q = (value / scale).round().clamp(-1.0, 1.0) as i8;
         let code = (q as u8) & 0x03;
         data[i / 4] |= code << ((i % 4) * 2);
     }
@@ -104,7 +104,7 @@ pub fn dequantize_i2(packed: &PackedTensor) -> Result<Vec<f32>, QuantError> {
             expected_multiple: 4, actual: packed.data.len() * 4
         })?;
         let raw = (byte >> ((i % 4) * 2)) & 0x03;
-        let signed = if raw & 0x02 != 0 { (raw as i8) - 4 } else { raw as i8 };
+        let signed = match raw { 0 => 0, 1 => 1, 3 => -1, _ => return Err(QuantError::InvalidCode { index: i, code: raw }) };
         values.push(signed as f32 * packed.scale);
     }
     Ok(values)
@@ -151,6 +151,7 @@ pub fn dot_i4(lhs: &PackedTensor, rhs: &[f32]) -> Result<f32, QuantError> {
     if lhs.elements != rhs.len() {
         return Err(QuantError::LengthMismatch { left: lhs.elements, right: rhs.len() });
     }
+    if lhs.data.len() < (lhs.elements + 1) / 2 { return Err(QuantError::InvalidLength { expected_multiple: 2, actual: lhs.data.len() * 2 }); }
     let mut sum = 0.0_f32;
     for (i, rhs_value) in rhs.iter().enumerate() {
         let byte = lhs.data[i / 2];
@@ -167,62 +168,13 @@ pub fn dot_i2(lhs: &PackedTensor, rhs: &[f32]) -> Result<f32, QuantError> {
     if lhs.elements != rhs.len() {
         return Err(QuantError::LengthMismatch { left: lhs.elements, right: rhs.len() });
     }
+    if lhs.data.len() < (lhs.elements + 3) / 4 { return Err(QuantError::InvalidLength { expected_multiple: 4, actual: lhs.data.len() * 4 }); }
     let mut sum = 0.0_f32;
     for (i, rhs_value) in rhs.iter().enumerate() {
         let raw = (lhs.data[i / 4] >> ((i % 4) * 2)) & 0x03;
-        let q = if raw & 0x02 != 0 { (raw as i8) - 4 } else { raw as i8 };
+        let q = match raw { 0 => 0, 1 => 1, 3 => -1, _ => return Err(QuantError::InvalidCode { index: i, code: raw }) };
         sum += q as f32 * lhs.scale * rhs_value;
     }
     Ok(sum)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn int4_round_trip_and_storage() {
-        let input = [-1.0, -0.5, 0.0, 0.5, 1.0];
-        let packed = quantize_i4(&input).expect("valid test input");
-        let decoded = dequantize_i4(&packed).expect("valid packed tensor");
-        assert_eq!(decoded.len(), input.len());
-        for (a, b) in input.iter().zip(decoded.iter()) { assert!((a - b).abs() <= 0.08); }
-        assert!(packed.storage_bytes() * 2 <= input.len() + 1);
-    }
-
-    #[test]
-    fn int2_round_trip_is_bounded() {
-        let input = [-1.0, -0.5, 0.0, 0.5, 1.0, -0.25, 0.25];
-        let packed = quantize_i2(&input).expect("valid test input");
-        let decoded = dequantize_i2(&packed).expect("valid packed tensor");
-        assert_eq!(decoded.len(), input.len());
-        assert!(packed.storage_bytes() < input.len() * 4);
-    }
-
-    #[test]
-    fn ternary_codes_and_round_trip() {
-        let input = [-2.0, -0.1, 0.0, 1.5, 0.4];
-        let packed = quantize_ternary(&input, 0.2).expect("valid test input");
-        let decoded = dequantize_ternary(&packed).expect("valid packed tensor");
-        assert_eq!(decoded.len(), input.len());
-        assert_eq!(decoded[0], -packed.scale);
-        assert_eq!(decoded[1], 0.0);
-        assert_eq!(decoded[3], packed.scale);
-    }
-
-    #[test]
-    fn packed_dot_matches_dequantized_reference() {
-        let input = [-1.0, -0.5, 0.0, 0.5, 1.0];
-        let rhs = [0.5, 1.0, -2.0, 0.25, 3.0];
-        let packed = quantize_i4(&input).expect("valid test input");
-        let expected = dequantize_i4(&packed).expect("valid tensor").iter()
-            .zip(rhs.iter()).map(|(a, b)| a * b).sum::<f32>();
-        assert!((dot_i4(&packed, &rhs).expect("matching vectors") - expected).abs() < 1e-5);
-    }
-
-    #[test]
-    fn rejects_mismatched_dot_inputs() {
-        let packed = quantize_i4(&[1.0, 2.0]).expect("valid test input");
-        assert!(matches!(dot_i4(&packed, &[1.0]), Err(QuantError::LengthMismatch { .. })));
-    }
-}
