@@ -1,16 +1,32 @@
 use omni_inference::{
-    FileModelLoader, GenerationConfig, GenerationEvent, GreedyReferenceGenerator,
-    ModelLoader, CpuBackend, ExecutionBackend, Tensor, TokenGenerator,
+    BoundedFileModelLoader, CancellationToken, CpuBackend, EventSink, FileModelLoader,
+    GenerationConfig, GenerationEvent, GreedyReferenceGenerator, InferenceError, ModelLoader,
+    TokenGenerator, Tensor,
 };
 use omni_quant::quantize_i4;
 use std::path::PathBuf;
 
+fn temp_path(label: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("omni-{label}-{}-{}.bin", std::process::id(),
+        std::thread::current().name().unwrap_or("test")))
+}
+
 #[test]
 fn file_loader_reads_model_bytes_from_disk() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::temp_dir().join(format!("omni-model-{}.bin", std::process::id()));
+    let path = temp_path("model");
     std::fs::write(&path, [1_u8, 2, 3, 4])?;
-    let model = FileModelLoader.load(&PathBuf::from(&path))?;
+    let model = FileModelLoader.load(&path)?;
     assert_eq!(model.bytes, vec![1, 2, 3, 4]);
+    std::fs::remove_file(path)?;
+    Ok(())
+}
+
+#[test]
+fn bounded_loader_rejects_oversized_model_before_reading() -> Result<(), Box<dyn std::error::Error>> {
+    let path = temp_path("oversized");
+    std::fs::write(&path, [1_u8, 2, 3, 4, 5])?;
+    let error = BoundedFileModelLoader::new(4).load(&path).expect_err("limit must be enforced");
+    assert!(matches!(error, InferenceError::ModelTooLarge { limit: 4, actual: 5 }));
     std::fs::remove_file(path)?;
     Ok(())
 }
@@ -23,6 +39,48 @@ fn generation_hook_emits_token_then_finish() -> Result<(), Box<dyn std::error::E
         &CpuBackend, &input, &weights, GenerationConfig { max_tokens: 8, temperature: 0.0 },
     )?;
     assert!(matches!(events.as_slice(), [GenerationEvent::Token(_), GenerationEvent::Finished]));
+    Ok(())
+}
+
+#[test]
+fn cancelled_generation_does_not_call_sink() -> Result<(), Box<dyn std::error::Error>> {
+    struct CountingSink(usize);
+    impl EventSink for CountingSink {
+        fn send(&mut self, _event: GenerationEvent) -> Result<(), InferenceError> {
+            self.0 += 1;
+            Ok(())
+        }
+    }
+
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
+    let input = Tensor::new(vec![2], vec![1.0, 0.5])?;
+    let weights = quantize_i4(&[0.5, 1.0])?;
+    let mut sink = CountingSink(0);
+    let error = GreedyReferenceGenerator.generate_to_sink(
+        &CpuBackend, &input, &weights, GenerationConfig::default(), &cancellation, &mut sink,
+    ).expect_err("cancelled request must stop");
+    assert!(matches!(error, InferenceError::Cancelled));
+    assert_eq!(sink.0, 0);
+    Ok(())
+}
+
+#[test]
+fn sink_failure_is_propagated_without_emitting_finish() -> Result<(), Box<dyn std::error::Error>> {
+    struct ClosedSink;
+    impl EventSink for ClosedSink {
+        fn send(&mut self, _event: GenerationEvent) -> Result<(), InferenceError> {
+            Err(InferenceError::OutputClosed)
+        }
+    }
+
+    let input = Tensor::new(vec![2], vec![1.0, 0.5])?;
+    let weights = quantize_i4(&[0.5, 1.0])?;
+    let error = GreedyReferenceGenerator.generate_to_sink(
+        &CpuBackend, &input, &weights, GenerationConfig::default(),
+        &CancellationToken::new(), &mut ClosedSink,
+    ).expect_err("closed consumer must be reported");
+    assert!(matches!(error, InferenceError::OutputClosed));
     Ok(())
 }
 
