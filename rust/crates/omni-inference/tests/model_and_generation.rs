@@ -57,10 +57,10 @@ fn cancelled_generation_does_not_call_sink() -> Result<(), Box<dyn std::error::E
     let input = Tensor::new(vec![2], vec![1.0, 0.5])?;
     let weights = quantize_i4(&[0.5, 1.0])?;
     let mut sink = CountingSink(0);
-    let error = GreedyReferenceGenerator.generate_to_sink(
+    let result = GreedyReferenceGenerator.generate_to_sink(
         &CpuBackend, &input, &weights, GenerationConfig::default(), &cancellation, &mut sink,
-    ).expect_err("cancelled request must stop");
-    assert!(matches!(error, InferenceError::Cancelled));
+    );
+    assert!(matches!(result, Err(InferenceError::Cancelled)));
     assert_eq!(sink.0, 0);
     Ok(())
 }
