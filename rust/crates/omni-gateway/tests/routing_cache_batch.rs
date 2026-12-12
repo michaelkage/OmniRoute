@@ -29,11 +29,11 @@ fn semantic_router_selects_capable_matching_target() -> Result<(), Box<dyn std::
 
 #[test]
 fn prefix_cache_is_bounded() {
-    let mut cache = PrefixCache::new(4);
+    let mut cache = PrefixCache::new(12);
     cache.insert(b"prefix-a".to_vec(), vec![1; 4]);
     cache.insert(b"prefix-b".to_vec(), vec![2; 4]);
     assert!(cache.get(b"prefix-a").is_none());
-    assert_eq!(cache.metrics().2, 4);
+    assert_eq!(cache.metrics().2, 12);
 }
 
 #[test]
