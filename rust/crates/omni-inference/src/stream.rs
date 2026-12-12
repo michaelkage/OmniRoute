@@ -2,6 +2,7 @@ use crate::{ExecutionBackend, InferenceError, Tensor};
 use omni_quant::PackedTensor;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
+    mpsc::SyncSender,
     Arc,
 };
 
@@ -49,6 +50,22 @@ impl CancellationToken {
 /// applying backpressure without an async-runtime dependency.
 pub trait EventSink {
     fn send(&mut self, event: GenerationEvent) -> Result<(), InferenceError>;
+}
+
+/// Adapter for std::sync::mpsc::sync_channel. Its send operation blocks when
+/// the bounded queue is full, providing real producer backpressure.
+pub struct SyncChannelEventSink<'a> {
+    sender: &'a SyncSender<GenerationEvent>,
+}
+
+impl<'a> SyncChannelEventSink<'a> {
+    pub const fn new(sender: &'a SyncSender<GenerationEvent>) -> Self { Self { sender } }
+}
+
+impl EventSink for SyncChannelEventSink<'_> {
+    fn send(&mut self, event: GenerationEvent) -> Result<(), InferenceError> {
+        self.sender.send(event).map_err(|_| InferenceError::OutputClosed)
+    }
 }
 
 /// Token selection is injected; the current implementation is a streaming
