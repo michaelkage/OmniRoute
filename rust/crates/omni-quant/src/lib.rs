@@ -114,7 +114,7 @@ pub fn dequantize_i2(packed: &PackedTensor) -> Result<Vec<f32>, QuantError> {
 pub fn quantize_ternary(values: &[f32], threshold: f32) -> Result<PackedTensor, QuantError> {
     if values.is_empty() { return Err(QuantError::EmptyInput); }
     if !threshold.is_finite() || threshold < 0.0 { return Err(QuantError::InvalidScale); }
-    let mut data = vec![0_u8; (values.len() + 3) / 4];
+    let mut data = vec![0_u8; values.len().div_ceil(4)];
     let mut sum = 0.0_f32;
     let mut count = 0_usize;
     for (i, value) in values.iter().enumerate() {
@@ -151,7 +151,7 @@ pub fn dot_i4(lhs: &PackedTensor, rhs: &[f32]) -> Result<f32, QuantError> {
     if lhs.elements != rhs.len() {
         return Err(QuantError::LengthMismatch { left: lhs.elements, right: rhs.len() });
     }
-    if lhs.data.len() < (lhs.elements + 1) / 2 { return Err(QuantError::InvalidLength { expected_multiple: 2, actual: lhs.data.len() * 2 }); }
+    if lhs.data.len() < lhs.elements.div_ceil(2) { return Err(QuantError::InvalidLength { expected_multiple: 2, actual: lhs.data.len() * 2 }); }
     let mut sum = 0.0_f32;
     for (i, rhs_value) in rhs.iter().enumerate() {
         let byte = lhs.data[i / 2];
@@ -168,7 +168,7 @@ pub fn dot_i2(lhs: &PackedTensor, rhs: &[f32]) -> Result<f32, QuantError> {
     if lhs.elements != rhs.len() {
         return Err(QuantError::LengthMismatch { left: lhs.elements, right: rhs.len() });
     }
-    if lhs.data.len() < (lhs.elements + 3) / 4 { return Err(QuantError::InvalidLength { expected_multiple: 4, actual: lhs.data.len() * 4 }); }
+    if lhs.data.len() < lhs.elements.div_ceil(4) { return Err(QuantError::InvalidLength { expected_multiple: 4, actual: lhs.data.len() * 4 }); }
     let mut sum = 0.0_f32;
     for (i, rhs_value) in rhs.iter().enumerate() {
         let raw = (lhs.data[i / 4] >> ((i % 4) * 2)) & 0x03;

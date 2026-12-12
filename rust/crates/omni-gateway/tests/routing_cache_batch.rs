@@ -52,3 +52,18 @@ fn prefix_cache_accounts_for_key_bytes() {
     assert!(cache.get(b"12345").is_none());
     assert_eq!(cache.metrics().2, 0);
 }
+
+#[test]
+fn successful_result_resets_consecutive_failure_count() {
+    let mut router = SemanticRouter::default();
+    router.register(target("recovering", &["general"]));
+    router.report_result("recovering", Duration::from_millis(20), false);
+    router.report_result("recovering", Duration::from_millis(20), false);
+    router.report_result("recovering", Duration::from_millis(10), true);
+    router.report_result("recovering", Duration::from_millis(20), false);
+    router.report_result("recovering", Duration::from_millis(20), false);
+    let state = router.snapshot().into_iter().find(|state| state.target.id == "recovering");
+    let Some(state) = state else { panic!("registered target missing"); };
+    assert_eq!(state.health, omni_gateway::Health::Degraded);
+    assert_eq!(state.failures, 2);
+}

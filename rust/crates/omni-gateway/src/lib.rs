@@ -61,6 +61,7 @@ impl SemanticRouter {
         if let Some(state) = self.targets.get_mut(id) {
             state.last_latency = latency;
             if success {
+                state.failures = 0;
                 state.health = Health::Healthy;
                 state.active_requests = state.active_requests.saturating_sub(1);
             } else {
