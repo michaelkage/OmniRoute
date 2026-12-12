@@ -5,8 +5,11 @@ mod model;
 mod stream;
 
 pub use backend::{BackendCapabilities, BackendKind, CpuBackend, DeviceRequest, ExecutionBackend, Tensor};
-pub use model::{ModelFile, ModelLoader, Tokenizer};
-pub use stream::{GenerationConfig, GenerationEvent, TokenGenerator};
+pub use model::{BoundedFileModelLoader, FileModelLoader, ModelFile, ModelLoader, Tokenizer, DEFAULT_MAX_MODEL_BYTES};
+pub use stream::{
+    CancellationToken, EventSink, GenerationConfig, GenerationEvent, GreedyReferenceGenerator,
+    TokenGenerator,
+};
 
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -15,9 +18,11 @@ use std::fmt::{Display, Formatter};
 pub enum InferenceError {
     Io(std::io::Error),
     InvalidModel(String),
+    ModelTooLarge { limit: u64, actual: u64 },
     BackendUnavailable(String),
     ShapeMismatch { expected: usize, actual: usize },
     Cancelled,
+    OutputClosed,
 }
 
 impl Display for InferenceError {
@@ -25,10 +30,13 @@ impl Display for InferenceError {
         match self {
             Self::Io(err) => write!(f, "model I/O error: {err}"),
             Self::InvalidModel(message) => write!(f, "invalid model: {message}"),
+            Self::ModelTooLarge { limit, actual } =>
+                write!(f, "model file is too large: limit {limit} bytes, got at least {actual} bytes"),
             Self::BackendUnavailable(message) => write!(f, "backend unavailable: {message}"),
             Self::ShapeMismatch { expected, actual } =>
                 write!(f, "tensor shape mismatch: expected {expected}, got {actual}"),
             Self::Cancelled => write!(f, "generation cancelled"),
+            Self::OutputClosed => write!(f, "generation output receiver closed"),
         }
     }
 }
