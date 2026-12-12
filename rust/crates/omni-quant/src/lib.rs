@@ -58,7 +58,7 @@ pub fn quantize_i4(values: &[f32]) -> Result<PackedTensor, QuantError> {
     if values.is_empty() { return Err(QuantError::EmptyInput); }
     let max_abs = values.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
     let scale = if max_abs == 0.0 { 1.0 } else { max_abs / 7.0 };
-    let mut data = vec![0_u8; (values.len() + 1) / 2];
+    let mut data = vec![0_u8; values.len().div_ceil(2)];
     for (i, value) in values.iter().enumerate() {
         let q = (value / scale).round().clamp(-8.0, 7.0) as i8;
         let nibble = (q as u8) & 0x0f;
@@ -87,7 +87,7 @@ pub fn quantize_i2(values: &[f32]) -> Result<PackedTensor, QuantError> {
     if values.is_empty() { return Err(QuantError::EmptyInput); }
     let max_abs = values.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
     let scale = if max_abs == 0.0 { 1.0 } else { max_abs };
-    let mut data = vec![0_u8; (values.len() + 3) / 4];
+    let mut data = vec![0_u8; values.len().div_ceil(4)];
     for (i, value) in values.iter().enumerate() {
         let q = (value / scale).round().clamp(-1.0, 1.0) as i8;
         let code = (q as u8) & 0x03;
