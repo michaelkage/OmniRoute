@@ -25,8 +25,8 @@ fn file_loader_reads_model_bytes_from_disk() -> Result<(), Box<dyn std::error::E
 fn bounded_loader_rejects_oversized_model_before_reading() -> Result<(), Box<dyn std::error::Error>> {
     let path = temp_path("oversized");
     std::fs::write(&path, [1_u8, 2, 3, 4, 5])?;
-    let error = BoundedFileModelLoader::new(4).load(&path).expect_err("limit must be enforced");
-    assert!(matches!(error, InferenceError::ModelTooLarge { limit: 4, actual: 5 }));
+    let result = BoundedFileModelLoader::new(4).load(&path);
+    assert!(matches!(result, Err(InferenceError::ModelTooLarge { limit: 4, actual: 5 })));
     std::fs::remove_file(path)?;
     Ok(())
 }
@@ -76,11 +76,11 @@ fn sink_failure_is_propagated_without_emitting_finish() -> Result<(), Box<dyn st
 
     let input = Tensor::new(vec![2], vec![1.0, 0.5])?;
     let weights = quantize_i4(&[0.5, 1.0])?;
-    let error = GreedyReferenceGenerator.generate_to_sink(
+    let result = GreedyReferenceGenerator.generate_to_sink(
         &CpuBackend, &input, &weights, GenerationConfig::default(),
         &CancellationToken::new(), &mut ClosedSink,
-    ).expect_err("closed consumer must be reported");
-    assert!(matches!(error, InferenceError::OutputClosed));
+    );
+    assert!(matches!(result, Err(InferenceError::OutputClosed)));
     Ok(())
 }
 
@@ -100,7 +100,7 @@ fn bounded_channel_sink_delivers_events_in_order() -> Result<(), Box<dyn std::er
 
     assert!(matches!(receiver.recv()?, GenerationEvent::Token(_)));
     assert_eq!(receiver.recv()?, GenerationEvent::Finished);
-    worker.join().map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, "generation worker panicked"))??;
+    worker.join().map_err(|_| std::io::Error::other("generation worker panicked"))??;
     Ok(())
 }
 
@@ -111,11 +111,11 @@ fn bounded_channel_sink_reports_disconnected_consumer() -> Result<(), Box<dyn st
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     drop(receiver);
     let mut sink = SyncChannelEventSink::new(&sender);
-    let error = GreedyReferenceGenerator.generate_to_sink(
+    let result = GreedyReferenceGenerator.generate_to_sink(
         &CpuBackend, &input, &weights, GenerationConfig::default(),
         &CancellationToken::new(), &mut sink,
-    ).expect_err("disconnected receiver must fail");
-    assert!(matches!(error, InferenceError::OutputClosed));
+    );
+    assert!(matches!(result, Err(InferenceError::OutputClosed)));
     Ok(())
 }
 
