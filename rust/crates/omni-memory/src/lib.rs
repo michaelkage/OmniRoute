@@ -93,7 +93,9 @@ impl TieredMemory {
         if tier == MemoryTier::Ram { self.make_room(MemoryTier::Ram, size)?; }
         self.clock = self.clock.saturating_add(1);
         let mut entry = Entry { data: Some(bytes), tier, disk_path: None, last_touch: self.clock, pinned: false };
-        if tier == MemoryTier::Disk { self.persist_to_disk(id, &mut entry)?; }
+        if tier == MemoryTier::Disk {
+            Self::persist_to_disk(&self.config.disk_directory, self.clock, &mut self.metrics, id, &mut entry)?;
+        }
         self.entries.insert(id, entry);
         self.refresh_resident_bytes();
         Ok(())
@@ -215,18 +217,27 @@ impl TieredMemory {
     }
 
     fn spill_to_disk(&mut self, id: u64) -> Result<(), MemoryError> {
+        let directory = self.config.disk_directory.clone();
+        let clock = self.clock;
+        let metrics = &mut self.metrics;
         let entry = self.entries.get_mut(&id).ok_or(MemoryError::MissingBlock(id))?;
-        self.persist_to_disk(id, entry)?;
+        Self::persist_to_disk(&directory, clock, metrics, id, entry)?;
         self.refresh_resident_bytes();
         Ok(())
     }
 
-    fn persist_to_disk(&mut self, id: u64, entry: &mut Entry) -> Result<(), MemoryError> {
+    fn persist_to_disk(
+        directory: &Path,
+        clock: u64,
+        metrics: &mut MemoryMetrics,
+        id: u64,
+        entry: &mut Entry,
+    ) -> Result<(), MemoryError> {
         let data = entry.data.as_ref().ok_or(MemoryError::MissingBlock(id))?.clone();
         // Include the monotonic clock in the filename so a replacement can
         // never overwrite a block still referenced by an existing entry.
-        let final_path = self.config.disk_directory.join(format!("{id}.{}.blk", self.clock));
-        let temp_path = self.config.disk_directory.join(format!("{id}.{}.tmp", self.clock));
+        let final_path = directory.join(format!("{id}.{clock}.blk"));
+        let temp_path = directory.join(format!("{id}.{clock}.tmp"));
         let write_result = (|| -> Result<(), std::io::Error> {
             let mut file = File::create(&temp_path)?;
             file.write_all(&data)?;
@@ -241,7 +252,7 @@ impl TieredMemory {
             let _ = fs::remove_file(&temp_path);
             return Err(MemoryError::Io(error));
         }
-        self.metrics.disk_bytes_written = self.metrics.disk_bytes_written.saturating_add(data.len() as u64);
+        metrics.disk_bytes_written = metrics.disk_bytes_written.saturating_add(data.len() as u64);
         entry.data = None;
         entry.tier = MemoryTier::Disk;
         entry.disk_path = Some(final_path);
