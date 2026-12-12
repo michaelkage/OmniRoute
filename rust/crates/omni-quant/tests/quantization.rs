@@ -75,3 +75,34 @@ fn packed_dot_products_reject_non_finite_inputs() -> Result<(), Box<dyn std::err
     assert_eq!(dot_i2(&packed, &[f32::INFINITY, 1.0]), Err(QuantError::NonFiniteValue { index: 0 }));
     Ok(())
 }
+
+
+#[test]
+fn int4_handles_subnormal_values_with_a_valid_scale() -> Result<(), Box<dyn std::error::Error>> {
+    let packed = quantize_i4(&[f32::from_bits(1), -f32::from_bits(1)])?;
+    assert!(packed.scale.is_finite() && packed.scale > 0.0);
+    assert_eq!(dequantize_i4(&packed)?.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn packed_dot_products_report_finite_range_overflow() -> Result<(), Box<dyn std::error::Error>> {
+    use omni_quant::{QuantError, PackedTensor, dot_i2, dot_i4};
+
+    let int4 = PackedTensor {
+        data: vec![0x77],
+        elements: 2,
+        scale: f32::MAX,
+        zero_point: 0,
+    };
+    assert_eq!(dot_i4(&int4, &[2.0, 2.0]), Err(QuantError::ArithmeticOverflow));
+
+    let int2 = PackedTensor {
+        data: vec![0x05],
+        elements: 2,
+        scale: f32::MAX,
+        zero_point: 0,
+    };
+    assert_eq!(dot_i2(&int2, &[2.0, 2.0]), Err(QuantError::ArithmeticOverflow));
+    Ok(())
+}
