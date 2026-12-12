@@ -1,5 +1,9 @@
 use crate::{ExecutionBackend, InferenceError, Tensor};
 use omni_quant::PackedTensor;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct GenerationConfig {
@@ -17,6 +21,36 @@ pub enum GenerationEvent {
     Finished,
 }
 
+/// A cloneable cancellation handle. Cancellation is cooperative and is checked
+/// before backend execution and before each event is delivered.
+#[derive(Debug, Clone, Default)]
+pub struct CancellationToken {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl CancellationToken {
+    pub fn new() -> Self { Self::default() }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn check(&self) -> Result<(), InferenceError> {
+        if self.is_cancelled() { Err(InferenceError::Cancelled) } else { Ok(()) }
+    }
+}
+
+/// Implementations may block while delivering an event. A bounded synchronous
+/// channel is a natural adapter: send blocks when the consumer is behind,
+/// applying backpressure without an async-runtime dependency.
+pub trait EventSink {
+    fn send(&mut self, event: GenerationEvent) -> Result<(), InferenceError>;
+}
+
 /// Token selection is injected; the current implementation is a streaming
 /// execution hook, not a complete transformer decoder/sampler.
 pub trait TokenGenerator {
@@ -32,6 +66,42 @@ pub trait TokenGenerator {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct GreedyReferenceGenerator;
 
+impl GreedyReferenceGenerator {
+    /// Emits events directly to a caller-owned sink. The sink controls buffering;
+    /// use a bounded channel-backed sink to impose a hard queue limit.
+    pub fn generate_to_sink(
+        &self,
+        backend: &dyn ExecutionBackend,
+        input: &Tensor,
+        weights: &PackedTensor,
+        config: GenerationConfig,
+        cancellation: &CancellationToken,
+        sink: &mut dyn EventSink,
+    ) -> Result<(), InferenceError> {
+        cancellation.check()?;
+        if !config.temperature.is_finite() || config.temperature < 0.0 {
+            return Err(InferenceError::InvalidModel(
+                "temperature must be finite and non-negative".into(),
+            ));
+        }
+
+        if config.max_tokens == 0 {
+            cancellation.check()?;
+            return sink.send(GenerationEvent::Finished);
+        }
+
+        let output = backend.forward(input, weights)?;
+        cancellation.check()?;
+        let score = output.values.first().copied().unwrap_or(0.0);
+        let token = score.max(0.0).round() as u32;
+
+        cancellation.check()?;
+        sink.send(GenerationEvent::Token(token))?;
+        cancellation.check()?;
+        sink.send(GenerationEvent::Finished)
+    }
+}
+
 impl TokenGenerator for GreedyReferenceGenerator {
     fn generate(
         &self,
@@ -40,13 +110,18 @@ impl TokenGenerator for GreedyReferenceGenerator {
         weights: &PackedTensor,
         config: GenerationConfig,
     ) -> Result<Vec<GenerationEvent>, InferenceError> {
-        if config.max_tokens == 0 { return Ok(vec![GenerationEvent::Finished]); }
-        if !config.temperature.is_finite() || config.temperature < 0.0 {
-            return Err(InferenceError::InvalidModel("temperature must be finite and non-negative".into()));
+        struct VecSink(Vec<GenerationEvent>);
+        impl EventSink for VecSink {
+            fn send(&mut self, event: GenerationEvent) -> Result<(), InferenceError> {
+                self.0.push(event);
+                Ok(())
+            }
         }
-        let output = backend.forward(input, weights)?;
-        let score = output.values.first().copied().unwrap_or(0.0);
-        let token = score.max(0.0).round() as u32;
-        Ok(vec![GenerationEvent::Token(token), GenerationEvent::Finished])
+
+        let mut sink = VecSink(Vec::new());
+        self.generate_to_sink(
+            backend, input, weights, config, &CancellationToken::new(), &mut sink,
+        )?;
+        Ok(sink.0)
     }
 }
