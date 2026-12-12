@@ -1,0 +1,19 @@
+[package]
+name = "omni-local"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "omni-local"
+path = "src/main.rs"
+
+[dependencies]
+omni-inference = { path = "../omni-inference" }
+omni-memory = { path = "../omni-memory" }
+omni-gateway = { path = "../omni-gateway" }
+omni-quant = { path = "../omni-quant" }
+
+[lints]
+workspace = true
