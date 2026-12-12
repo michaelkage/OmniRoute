@@ -100,7 +100,7 @@ fn bounded_channel_sink_delivers_events_in_order() -> Result<(), Box<dyn std::er
 
     assert!(matches!(receiver.recv()?, GenerationEvent::Token(_)));
     assert_eq!(receiver.recv()?, GenerationEvent::Finished);
-    worker.join().map_err(|_| "generation worker panicked")??;
+    worker.join().map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, "generation worker panicked"))??;
     Ok(())
 }
 
