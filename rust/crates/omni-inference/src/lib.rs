@@ -8,7 +8,7 @@ pub use backend::{BackendCapabilities, BackendKind, CpuBackend, DeviceRequest, E
 pub use model::{BoundedFileModelLoader, FileModelLoader, ModelFile, ModelLoader, Tokenizer, DEFAULT_MAX_MODEL_BYTES};
 pub use stream::{
     CancellationToken, EventSink, GenerationConfig, GenerationEvent, GreedyReferenceGenerator,
-    TokenGenerator,
+    SyncChannelEventSink, TokenGenerator,
 };
 
 use std::error::Error;
