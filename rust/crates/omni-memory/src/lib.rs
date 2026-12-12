@@ -160,12 +160,22 @@ impl TieredMemory {
     pub fn metrics(&self) -> MemoryMetrics { self.metrics }
 
     pub fn remove(&mut self, id: u64) -> bool {
-        let removed = self.entries.remove(&id);
-        if let Some(entry) = removed {
-            if let Some(path) = entry.disk_path { let _ = fs::remove_file(path); }
-            self.refresh_resident_bytes();
-            true
-        } else { false }
+        // Do not drop the index entry until its backing file has been removed.
+        // A failed unlink must leave the block addressable for a later retry.
+        let disk_path = match self.entries.get(&id) {
+            Some(entry) => entry.disk_path.clone(),
+            None => return false,
+        };
+        if let Some(path) = disk_path {
+            match fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return false,
+            }
+        }
+        self.entries.remove(&id);
+        self.refresh_resident_bytes();
+        true
     }
 
     fn make_room(&mut self, tier: MemoryTier, needed: usize) -> Result<(), MemoryError> {
