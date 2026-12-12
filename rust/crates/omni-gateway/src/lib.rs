@@ -115,7 +115,7 @@ impl PrefixCache {
 
     pub fn get(&mut self, key: &[u8]) -> Option<Vec<u8>> {
         self.clock = self.clock.saturating_add(1);
-        match self.entries.get_mut(&key) {
+        match self.entries.get_mut(key) {
             Some(entry) => { entry.touched = self.clock; self.hits = self.hits.saturating_add(1); Some(entry.value.clone()) }
             None => { self.misses = self.misses.saturating_add(1); None }
         }
