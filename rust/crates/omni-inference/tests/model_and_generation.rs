@@ -1,7 +1,7 @@
 use omni_inference::{
     BoundedFileModelLoader, CancellationToken, CpuBackend, EventSink, FileModelLoader,
     GenerationConfig, GenerationEvent, GreedyReferenceGenerator, InferenceError, ModelLoader,
-    TokenGenerator, Tensor,
+    SyncChannelEventSink, TokenGenerator, Tensor,
 };
 use omni_quant::quantize_i4;
 use std::path::PathBuf;
@@ -80,6 +80,41 @@ fn sink_failure_is_propagated_without_emitting_finish() -> Result<(), Box<dyn st
         &CpuBackend, &input, &weights, GenerationConfig::default(),
         &CancellationToken::new(), &mut ClosedSink,
     ).expect_err("closed consumer must be reported");
+    assert!(matches!(error, InferenceError::OutputClosed));
+    Ok(())
+}
+
+#[test]
+fn bounded_channel_sink_delivers_events_in_order() -> Result<(), Box<dyn std::error::Error>> {
+    let input = Tensor::new(vec![2], vec![1.0, 0.5])?;
+    let weights = quantize_i4(&[0.5, 1.0])?;
+    let cancellation = CancellationToken::new();
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+
+    let worker = std::thread::spawn(move || {
+        let mut sink = SyncChannelEventSink::new(&sender);
+        GreedyReferenceGenerator.generate_to_sink(
+            &CpuBackend, &input, &weights, GenerationConfig::default(), &cancellation, &mut sink,
+        )
+    });
+
+    assert!(matches!(receiver.recv()?, GenerationEvent::Token(_)));
+    assert_eq!(receiver.recv()?, GenerationEvent::Finished);
+    worker.join().map_err(|_| "generation worker panicked")??;
+    Ok(())
+}
+
+#[test]
+fn bounded_channel_sink_reports_disconnected_consumer() -> Result<(), Box<dyn std::error::Error>> {
+    let input = Tensor::new(vec![2], vec![1.0, 0.5])?;
+    let weights = quantize_i4(&[0.5, 1.0])?;
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    drop(receiver);
+    let mut sink = SyncChannelEventSink::new(&sender);
+    let error = GreedyReferenceGenerator.generate_to_sink(
+        &CpuBackend, &input, &weights, GenerationConfig::default(),
+        &CancellationToken::new(), &mut sink,
+    ).expect_err("disconnected receiver must fail");
     assert!(matches!(error, InferenceError::OutputClosed));
     Ok(())
 }
