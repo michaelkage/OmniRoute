@@ -14,6 +14,7 @@ pub enum QuantError {
     InvalidLength { expected_multiple: usize, actual: usize },
     InvalidCode { index: usize, code: u8 },
     InvalidScale,
+    NonFiniteValue { index: usize },
     LengthMismatch { left: usize, right: usize },
 }
 
@@ -26,6 +27,7 @@ impl Display for QuantError {
             Self::InvalidCode { index, code } =>
                 write!(f, "invalid ternary code {code:#04b} at index {index}"),
             Self::InvalidScale => write!(f, "quantization scale must be finite and positive"),
+            Self::NonFiniteValue { index } => write!(f, "non-finite value at index {index}"),
             Self::LengthMismatch { left, right } =>
                 write!(f, "vector lengths differ: {left} != {right}"),
         }
@@ -45,8 +47,15 @@ pub struct PackedTensor {
 impl PackedTensor {
     pub fn storage_bytes(&self) -> usize { self.data.len() }
     pub fn bits_per_element(&self) -> f32 {
-        if self.elements == 0 { 0.0 } else { (self.data.len() * 8) as f32 / self.elements as f32 }
+        if self.elements == 0 { 0.0 } else { self.data.len().saturating_mul(8) as f32 / self.elements as f32 }
     }
+}
+
+fn validate_values(values: &[f32]) -> Result<(), QuantError> {
+    if let Some(index) = values.iter().position(|value| !value.is_finite()) {
+        return Err(QuantError::NonFiniteValue { index });
+    }
+    Ok(())
 }
 
 fn checked_scale(scale: f32) -> Result<(), QuantError> {
@@ -56,6 +65,7 @@ fn checked_scale(scale: f32) -> Result<(), QuantError> {
 /// Symmetric per-tensor INT4 quantization. Odd element counts use a zero high nibble.
 pub fn quantize_i4(values: &[f32]) -> Result<PackedTensor, QuantError> {
     if values.is_empty() { return Err(QuantError::EmptyInput); }
+    validate_values(values)?;
     let max_abs = values.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
     let scale = if max_abs == 0.0 { 1.0 } else { max_abs / 7.0 };
     let mut data = vec![0_u8; values.len().div_ceil(2)];
@@ -85,6 +95,7 @@ pub fn dequantize_i4(packed: &PackedTensor) -> Result<Vec<f32>, QuantError> {
 /// Symmetric signed INT2 packing. Values map to {-1, 0, +1}; four values per byte.
 pub fn quantize_i2(values: &[f32]) -> Result<PackedTensor, QuantError> {
     if values.is_empty() { return Err(QuantError::EmptyInput); }
+    validate_values(values)?;
     let max_abs = values.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
     let scale = if max_abs == 0.0 { 1.0 } else { max_abs };
     let mut data = vec![0_u8; values.len().div_ceil(4)];
@@ -113,16 +124,17 @@ pub fn dequantize_i2(packed: &PackedTensor) -> Result<Vec<f32>, QuantError> {
 /// Ternary quantization with threshold calibration. Codes are packed four per byte.
 pub fn quantize_ternary(values: &[f32], threshold: f32) -> Result<PackedTensor, QuantError> {
     if values.is_empty() { return Err(QuantError::EmptyInput); }
+    validate_values(values)?;
     if !threshold.is_finite() || threshold < 0.0 { return Err(QuantError::InvalidScale); }
     let mut data = vec![0_u8; values.len().div_ceil(4)];
-    let mut sum = 0.0_f32;
+    let mut sum = 0.0_f64;
     let mut count = 0_usize;
     for (i, value) in values.iter().enumerate() {
         let code = if *value > threshold { 1_u8 } else if *value < -threshold { 3_u8 } else { 0_u8 };
         data[i / 4] |= code << ((i % 4) * 2);
-        if code != 0 { sum += value.abs(); count += 1; }
+        if code != 0 { sum += f64::from(value.abs()); count += 1; }
     }
-    let scale = if count == 0 { 1.0 } else { sum / count as f32 };
+    let scale = if count == 0 { 1.0 } else { (sum / count as f64) as f32 };
     Ok(PackedTensor { data, elements: values.len(), scale, zero_point: 0 })
 }
 
@@ -151,6 +163,8 @@ pub fn dot_i4(lhs: &PackedTensor, rhs: &[f32]) -> Result<f32, QuantError> {
     if lhs.elements != rhs.len() {
         return Err(QuantError::LengthMismatch { left: lhs.elements, right: rhs.len() });
     }
+    validate_values(rhs)?;
+    validate_values(rhs)?;
     if lhs.data.len() < lhs.elements.div_ceil(2) { return Err(QuantError::InvalidLength { expected_multiple: 2, actual: lhs.data.len() * 2 }); }
     let mut sum = 0.0_f32;
     for (i, rhs_value) in rhs.iter().enumerate() {
