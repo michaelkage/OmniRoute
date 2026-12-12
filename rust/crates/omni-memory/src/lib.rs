@@ -34,6 +34,7 @@ pub enum MemoryError {
     Io(std::io::Error),
     CapacityExceeded { tier: MemoryTier, requested: usize, capacity: usize },
     MissingBlock(u64),
+    BlockExists(u64),
 }
 
 impl std::fmt::Display for MemoryError {
@@ -43,6 +44,7 @@ impl std::fmt::Display for MemoryError {
             Self::CapacityExceeded { tier, requested, capacity } =>
                 write!(f, "{tier:?} tier cannot fit {requested} bytes (capacity {capacity})"),
             Self::MissingBlock(id) => write!(f, "memory block {id} does not exist"),
+            Self::BlockExists(id) => write!(f, "memory block {id} already exists; remove it before inserting a replacement"),
         }
     }
 }
@@ -75,7 +77,9 @@ impl TieredMemory {
     }
 
     pub fn insert(&mut self, id: u64, bytes: Vec<u8>, preferred: MemoryTier) -> Result<(), MemoryError> {
-        self.remove(id);
+        if self.entries.contains_key(&id) {
+            return Err(MemoryError::BlockExists(id));
+        }
         let size = bytes.len();
         let tier = match preferred {
             MemoryTier::Hot if size <= self.config.hot_capacity_bytes => MemoryTier::Hot,
@@ -134,10 +138,12 @@ impl TieredMemory {
         let mut file = File::open(&path)?;
         let mut data = Vec::with_capacity(size);
         file.read_to_end(&mut data)?;
+        // Keep the entry disk-backed until the source file has been removed
+        // successfully. Otherwise a failed unlink would orphan the only copy.
+        fs::remove_file(&path)?;
         entry.data = Some(data);
         entry.tier = MemoryTier::Ram;
         entry.disk_path = None;
-        fs::remove_file(path)?;
         self.metrics.swaps = self.metrics.swaps.saturating_add(1);
         self.refresh_resident_bytes();
         Ok(())
@@ -217,14 +223,24 @@ impl TieredMemory {
 
     fn persist_to_disk(&mut self, id: u64, entry: &mut Entry) -> Result<(), MemoryError> {
         let data = entry.data.as_ref().ok_or(MemoryError::MissingBlock(id))?.clone();
-        let final_path = self.config.disk_directory.join(format!("{id}.blk"));
+        // Include the monotonic clock in the filename so a replacement can
+        // never overwrite a block still referenced by an existing entry.
+        let final_path = self.config.disk_directory.join(format!("{id}.{}.blk", self.clock));
         let temp_path = self.config.disk_directory.join(format!("{id}.{}.tmp", self.clock));
-        {
+        let write_result = (|| -> Result<(), std::io::Error> {
             let mut file = File::create(&temp_path)?;
             file.write_all(&data)?;
             file.sync_all()?;
+            Ok(())
+        })();
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&temp_path);
+            return Err(MemoryError::Io(error));
         }
-        fs::rename(&temp_path, &final_path)?;
+        if let Err(error) = fs::rename(&temp_path, &final_path) {
+            let _ = fs::remove_file(&temp_path);
+            return Err(MemoryError::Io(error));
+        }
         self.metrics.disk_bytes_written = self.metrics.disk_bytes_written.saturating_add(data.len() as u64);
         entry.data = None;
         entry.tier = MemoryTier::Disk;

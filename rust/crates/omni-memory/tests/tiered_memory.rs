@@ -38,3 +38,12 @@ fn pinned_blocks_are_not_evicted() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(memory.tier_of(1), Some(MemoryTier::Hot));
     Ok(())
 }
+
+#[test]
+fn duplicate_insert_is_rejected_without_destroying_existing_block() -> Result<(), Box<dyn std::error::Error>> {
+    let mut memory = manager()?;
+    memory.insert(7, vec![7; 4], MemoryTier::Hot)?;
+    assert!(memory.insert(7, vec![9; 4], MemoryTier::Hot).is_err());
+    assert_eq!(memory.get(7)?, vec![7; 4]);
+    Ok(())
+}
