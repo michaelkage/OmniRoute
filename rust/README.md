@@ -26,6 +26,12 @@ cargo build -p omni-local --release
 
 Use `--no-default-features` for minimal builds. Accelerator feature names are reserved for separately implemented driver adapters; enabling a feature does not silently pretend a driver exists.
 
+## Runtime safety contracts
+
+- Memory block IDs are immutable while resident. Remove a block before inserting a replacement; duplicate inserts return an explicit error rather than silently evicting the existing value.
+- Disk spills write to a unique temporary path, sync the file, and rename it into place. Prefetch removes the disk source before changing the resident entry, so an unlink failure does not orphan the only copy.
+- Prefix-cache keys are exact prefix bytes, not caller-supplied 64-bit hashes. Both key and value bytes count against the configured cache budget, avoiding hash-collision response mix-ups and unbounded key storage.
+
 ## Phases
 
 1. Quantization primitives and inference/backend contracts.
