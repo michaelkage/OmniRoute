@@ -52,3 +52,26 @@ fn packed_int4_dot_matches_decoded_reference() -> Result<(), Box<dyn std::error:
     assert!((dot_i4(&packed, &rhs)? - expected).abs() < 1e-5);
     Ok(())
 }
+
+
+#[test]
+fn quantizers_reject_non_finite_values() {
+    use omni_quant::{QuantError, quantize_i2, quantize_i4, quantize_ternary};
+
+    assert_eq!(quantize_i4(&[1.0, f32::NAN]), Err(QuantError::NonFiniteValue { index: 1 }));
+    assert_eq!(quantize_i2(&[f32::INFINITY]), Err(QuantError::NonFiniteValue { index: 0 }));
+    assert_eq!(quantize_ternary(&[1.0, f32::NEG_INFINITY], 0.1),
+        Err(QuantError::NonFiniteValue { index: 1 }));
+}
+
+#[test]
+fn packed_dot_products_reject_non_finite_inputs() -> Result<(), Box<dyn std::error::Error>> {
+    use omni_quant::{QuantError, dot_i2};
+
+    let packed = quantize_i4(&[1.0, -1.0])?;
+    assert_eq!(dot_i4(&packed, &[1.0, f32::NAN]), Err(QuantError::NonFiniteValue { index: 1 }));
+
+    let packed = quantize_i2(&[1.0, -1.0])?;
+    assert_eq!(dot_i2(&packed, &[f32::INFINITY, 1.0]), Err(QuantError::NonFiniteValue { index: 0 }));
+    Ok(())
+}
