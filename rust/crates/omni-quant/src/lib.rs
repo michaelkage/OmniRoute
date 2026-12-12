@@ -15,6 +15,7 @@ pub enum QuantError {
     InvalidCode { index: usize, code: u8 },
     InvalidScale,
     NonFiniteValue { index: usize },
+    ArithmeticOverflow,
     LengthMismatch { left: usize, right: usize },
 }
 
@@ -28,6 +29,7 @@ impl Display for QuantError {
                 write!(f, "invalid ternary code {code:#04b} at index {index}"),
             Self::InvalidScale => write!(f, "quantization scale must be finite and positive"),
             Self::NonFiniteValue { index } => write!(f, "non-finite value at index {index}"),
+            Self::ArithmeticOverflow => write!(f, "quantized arithmetic result exceeds finite f32 range"),
             Self::LengthMismatch { left, right } =>
                 write!(f, "vector lengths differ: {left} != {right}"),
         }
@@ -67,7 +69,7 @@ pub fn quantize_i4(values: &[f32]) -> Result<PackedTensor, QuantError> {
     if values.is_empty() { return Err(QuantError::EmptyInput); }
     validate_values(values)?;
     let max_abs = values.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
-    let scale = if max_abs == 0.0 { 1.0 } else { max_abs / 7.0 };
+    let scale = if max_abs == 0.0 { 1.0 } else { (max_abs / 7.0).max(f32::MIN_POSITIVE) };
     let mut data = vec![0_u8; values.len().div_ceil(2)];
     for (i, value) in values.iter().enumerate() {
         let q = (value / scale).round().clamp(-8.0, 7.0) as i8;
@@ -165,14 +167,15 @@ pub fn dot_i4(lhs: &PackedTensor, rhs: &[f32]) -> Result<f32, QuantError> {
     }
     validate_values(rhs)?;
     if lhs.data.len() < lhs.elements.div_ceil(2) { return Err(QuantError::InvalidLength { expected_multiple: 2, actual: lhs.data.len() * 2 }); }
-    let mut sum = 0.0_f32;
+    let mut sum = 0.0_f64;
     for (i, rhs_value) in rhs.iter().enumerate() {
         let byte = lhs.data[i / 2];
         let raw = if i % 2 == 0 { byte & 0x0f } else { byte >> 4 };
         let q = if raw & 0x08 != 0 { (raw as i8) - 16 } else { raw as i8 };
-        sum += q as f32 * lhs.scale * rhs_value;
+        sum += f64::from(q) * f64::from(lhs.scale) * f64::from(*rhs_value);
     }
-    Ok(sum)
+    if !sum.is_finite() || sum.abs() > f64::from(f32::MAX) { return Err(QuantError::ArithmeticOverflow); }
+    Ok(sum as f32)
 }
 
 /// Dot product over packed INT2 values without materializing a decoded vector.
@@ -183,12 +186,13 @@ pub fn dot_i2(lhs: &PackedTensor, rhs: &[f32]) -> Result<f32, QuantError> {
     }
     validate_values(rhs)?;
     if lhs.data.len() < lhs.elements.div_ceil(4) { return Err(QuantError::InvalidLength { expected_multiple: 4, actual: lhs.data.len() * 4 }); }
-    let mut sum = 0.0_f32;
+    let mut sum = 0.0_f64;
     for (i, rhs_value) in rhs.iter().enumerate() {
         let raw = (lhs.data[i / 4] >> ((i % 4) * 2)) & 0x03;
         let q = match raw { 0 => 0, 1 => 1, 3 => -1, _ => return Err(QuantError::InvalidCode { index: i, code: raw }) };
-        sum += q as f32 * lhs.scale * rhs_value;
+        sum += f64::from(q) * f64::from(lhs.scale) * f64::from(*rhs_value);
     }
-    Ok(sum)
+    if !sum.is_finite() || sum.abs() > f64::from(f32::MAX) { return Err(QuantError::ArithmeticOverflow); }
+    Ok(sum as f32)
 }
 
