@@ -30,9 +30,9 @@ fn semantic_router_selects_capable_matching_target() -> Result<(), Box<dyn std::
 #[test]
 fn prefix_cache_is_bounded() {
     let mut cache = PrefixCache::new(4);
-    cache.insert(1, vec![1; 4]);
-    cache.insert(2, vec![2; 4]);
-    assert!(cache.get(1).is_none());
+    cache.insert(b"prefix-a".to_vec(), vec![1; 4]);
+    cache.insert(b"prefix-b".to_vec(), vec![2; 4]);
+    assert!(cache.get(b"prefix-a").is_none());
     assert_eq!(cache.metrics().2, 4);
 }
 
@@ -43,4 +43,12 @@ fn batcher_flushes_at_capacity() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(batcher.push(2)?, Some(vec![1, 2]));
     assert!(batcher.is_empty());
     Ok(())
+}
+
+#[test]
+fn prefix_cache_accounts_for_key_bytes() {
+    let mut cache = PrefixCache::new(8);
+    cache.insert(b"12345".to_vec(), vec![1; 4]);
+    assert!(cache.get(b"12345").is_none());
+    assert_eq!(cache.metrics().2, 0);
 }

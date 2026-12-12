@@ -100,7 +100,7 @@ struct CacheEntry { value: Vec<u8>, touched: u64 }
 
 #[derive(Debug)]
 pub struct PrefixCache {
-    entries: HashMap<u64, CacheEntry>,
+    entries: HashMap<Vec<u8>, CacheEntry>,
     max_bytes: usize,
     used_bytes: usize,
     clock: u64,
@@ -113,7 +113,7 @@ impl PrefixCache {
         Self { entries: HashMap::new(), max_bytes, used_bytes: 0, clock: 0, hits: 0, misses: 0 }
     }
 
-    pub fn get(&mut self, key: u64) -> Option<Vec<u8>> {
+    pub fn get(&mut self, key: &[u8]) -> Option<Vec<u8>> {
         self.clock = self.clock.saturating_add(1);
         match self.entries.get_mut(&key) {
             Some(entry) => { entry.touched = self.clock; self.hits = self.hits.saturating_add(1); Some(entry.value.clone()) }
@@ -121,16 +121,25 @@ impl PrefixCache {
         }
     }
 
-    pub fn insert(&mut self, key: u64, value: Vec<u8>) {
-        if value.len() > self.max_bytes { return; }
-        if let Some(old) = self.entries.remove(&key) { self.used_bytes = self.used_bytes.saturating_sub(old.value.len()); }
-        while self.used_bytes.saturating_add(value.len()) > self.max_bytes {
-            let victim = self.entries.iter().min_by_key(|(_, entry)| entry.touched).map(|(key, _)| *key);
+    pub fn insert(&mut self, key: Vec<u8>, value: Vec<u8>) {
+        // Store the exact prefix rather than only a hash. A digest collision must
+        // never return another request's cached model output.
+        let entry_bytes = key.len().saturating_add(value.len());
+        if entry_bytes > self.max_bytes { return; }
+        if let Some(old) = self.entries.remove(&key) {
+            self.used_bytes = self.used_bytes.saturating_sub(key.len().saturating_add(old.value.len()));
+        }
+        while self.used_bytes.saturating_add(entry_bytes) > self.max_bytes {
+            let victim = self.entries.iter()
+                .min_by_key(|(_, entry)| entry.touched)
+                .map(|(key, _)| key.clone());
             let Some(victim_key) = victim else { break; };
-            if let Some(old) = self.entries.remove(&victim_key) { self.used_bytes = self.used_bytes.saturating_sub(old.value.len()); }
+            if let Some(old) = self.entries.remove(&victim_key) {
+                self.used_bytes = self.used_bytes.saturating_sub(victim_key.len().saturating_add(old.value.len()));
+            }
         }
         self.clock = self.clock.saturating_add(1);
-        self.used_bytes = self.used_bytes.saturating_add(value.len());
+        self.used_bytes = self.used_bytes.saturating_add(entry_bytes);
         self.entries.insert(key, CacheEntry { value, touched: self.clock });
     }
 
