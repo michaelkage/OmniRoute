@@ -164,7 +164,6 @@ pub fn dot_i4(lhs: &PackedTensor, rhs: &[f32]) -> Result<f32, QuantError> {
         return Err(QuantError::LengthMismatch { left: lhs.elements, right: rhs.len() });
     }
     validate_values(rhs)?;
-    validate_values(rhs)?;
     if lhs.data.len() < lhs.elements.div_ceil(2) { return Err(QuantError::InvalidLength { expected_multiple: 2, actual: lhs.data.len() * 2 }); }
     let mut sum = 0.0_f32;
     for (i, rhs_value) in rhs.iter().enumerate() {
@@ -182,6 +181,7 @@ pub fn dot_i2(lhs: &PackedTensor, rhs: &[f32]) -> Result<f32, QuantError> {
     if lhs.elements != rhs.len() {
         return Err(QuantError::LengthMismatch { left: lhs.elements, right: rhs.len() });
     }
+    validate_values(rhs)?;
     if lhs.data.len() < lhs.elements.div_ceil(4) { return Err(QuantError::InvalidLength { expected_multiple: 4, actual: lhs.data.len() * 4 }); }
     let mut sum = 0.0_f32;
     for (i, rhs_value) in rhs.iter().enumerate() {
