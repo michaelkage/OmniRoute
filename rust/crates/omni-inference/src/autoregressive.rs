@@ -1,5 +1,5 @@
-use crate::{CancellationToken, EventSink, GenerationConfig, GenerationEvent, InferenceError};
 use crate::metrics::{GenerationMetrics, GenerationMetricsRecorder};
+use crate::{CancellationToken, EventSink, GenerationConfig, GenerationEvent, InferenceError};
 
 /// A model-specific autoregressive step. Implementations return one logit per
 /// vocabulary token for the supplied context. The decoder owns model execution;
@@ -9,7 +9,7 @@ pub trait TokenDecoder: Send + Sync {
 }
 
 /// Deterministic autoregressive greedy decoding. Ties resolve to the lowest
-/// token ID. Context is bounded by `max_context_tokens`; when full, the oldest
+/// token ID. Context is bounded by max_context_tokens; when full, the oldest
 /// token is evicted before the next model step.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AutoregressiveGreedyGenerator;
@@ -32,6 +32,7 @@ impl AutoregressiveGreedyGenerator {
             inner: &'a mut dyn EventSink,
             recorder: &'a mut GenerationMetricsRecorder,
         }
+
         impl EventSink for MeasuringSink<'_> {
             fn send(&mut self, event: GenerationEvent) -> Result<(), InferenceError> {
                 self.inner.send(event.clone())?;
@@ -44,10 +45,18 @@ impl AutoregressiveGreedyGenerator {
 
         let mut recorder = GenerationMetrics::begin(initial_context.len());
         let result = {
-            let mut measuring_sink = MeasuringSink { inner: sink, recorder: &mut recorder };
+            let mut measuring_sink = MeasuringSink {
+                inner: sink,
+                recorder: &mut recorder,
+            };
             self.generate_to_sink(
-                decoder, initial_context, config, max_context_tokens, eos_token_id,
-                cancellation, &mut measuring_sink,
+                decoder,
+                initial_context,
+                config,
+                max_context_tokens,
+                eos_token_id,
+                cancellation,
+                &mut measuring_sink,
             )
         };
         *metrics = recorder.finish(matches!(&result, Err(InferenceError::Cancelled)));
@@ -97,13 +106,10 @@ impl AutoregressiveGreedyGenerator {
                 }
             }
             let (token_id, _) = best.ok_or_else(|| {
-                InferenceError::InvalidModel(
-                    "decoder returned no finite token logits".into(),
-                )
+                InferenceError::InvalidModel("decoder returned no finite token logits".into())
             })?;
-            let token = u32::try_from(token_id).map_err(|_| {
-                InferenceError::InvalidModel("vocabulary token ID exceeds u32".into())
-            })?;
+            let token = u32::try_from(token_id)
+                .map_err(|_| InferenceError::InvalidModel("vocabulary token ID exceeds u32".into()))?;
 
             cancellation.check()?;
             sink.send(GenerationEvent::Token(token))?;
