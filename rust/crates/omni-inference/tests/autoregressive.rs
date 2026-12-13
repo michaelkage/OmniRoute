@@ -80,9 +80,10 @@ fn autoregressive_greedy_bounds_context_by_evicting_oldest_tokens() -> Result<()
     };
     let mut sink = VecSink::default();
     AutoregressiveGreedyGenerator.generate_to_sink(
-        &decoder, &[4, 5, 6], GenerationConfig { max_tokens: 2, temperature: 0.0 },
+        &decoder, &[3, 4, 5, 6], GenerationConfig { max_tokens: 2, temperature: 0.0 },
         3, None, &CancellationToken::new(), &mut sink,
     )?;
+    // The initial prompt is truncated to its retained suffix before decoding.
     assert_eq!(*decoder.contexts.lock()?, vec![
         vec![4, 5, 6], vec![5, 6, 1],
     ]);
