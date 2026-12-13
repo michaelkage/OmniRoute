@@ -35,7 +35,7 @@ fn read_bounded_line(
                 return Ok(Some((line, oversized)));
             }
 
-            if let Some(newline) = available.iter().position(|byte| *byte == b'\\n') {
+            if let Some(newline) = available.iter().position(|byte| *byte == b'\n') {
                 if !oversized && line.len().saturating_add(newline) <= MAX_FRAME_BYTES {
                     line.extend_from_slice(&available[..newline]);
                 } else {
