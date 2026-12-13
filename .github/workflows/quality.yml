@@ -616,7 +616,7 @@ jobs:
           workspaces: rust -> target
       - name: Format Rust workspace
         working-directory: rust
-        run: cargo fmt --all
+        run: cargo fmt --all -- --check
       - name: Test Rust workspace
         working-directory: rust
         run: cargo test --workspace --all-features
