@@ -4,6 +4,7 @@ mod autoregressive;
 mod backend;
 mod model;
 mod model_reader;
+pub mod metrics;
 mod stream;
 
 pub use autoregressive::{AutoregressiveGreedyGenerator, TokenDecoder};
