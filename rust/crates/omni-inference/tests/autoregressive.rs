@@ -224,3 +224,50 @@ fn generation_metrics_mark_cooperative_cancellation() {
     assert!(metrics.cancelled);
     assert_eq!(metrics.generated_tokens, 0);
 }
+
+#[test]
+fn cancellation_after_first_token_records_partial_generation_metrics() {
+    struct CancellingSink {
+        cancellation: CancellationToken,
+        tokens: usize,
+    }
+
+    impl EventSink for CancellingSink {
+        fn send(&mut self, event: GenerationEvent) -> Result<(), InferenceError> {
+            if matches!(event, GenerationEvent::Token(_)) {
+                self.tokens += 1;
+                self.cancellation.cancel();
+            }
+            Ok(())
+        }
+    }
+
+    let decoder = ScriptedDecoder {
+        outputs: vec![vec![0.0, 1.0], vec![0.0, 1.0]],
+        contexts: Mutex::new(Vec::new()),
+    };
+    let cancellation = CancellationToken::new();
+    let mut sink = CancellingSink {
+        cancellation: cancellation.clone(),
+        tokens: 0,
+    };
+    let mut metrics = omni_inference::metrics::GenerationMetrics::default();
+    let result = AutoregressiveGreedyGenerator.generate_to_sink_with_metrics(
+        &decoder,
+        &[1, 2],
+        GenerationConfig {
+            max_tokens: 4,
+            temperature: 0.0,
+        },
+        8,
+        None,
+        &cancellation,
+        &mut sink,
+        &mut metrics,
+    );
+
+    assert!(matches!(result, Err(InferenceError::Cancelled)));
+    assert_eq!(sink.tokens, 1);
+    assert_eq!(metrics.generated_tokens, 1);
+    assert!(metrics.cancelled);
+}
