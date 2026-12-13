@@ -103,7 +103,7 @@ impl ExecutionBackend for CpuBackend {
         BackendCapabilities {
             kind: BackendKind::Cpu,
             supports_f16: false,
-            supports_i8: true,
+            supports_i8: false,
             supports_i4: true,
             supports_streaming: true,
             device_memory_bytes: None,
@@ -130,6 +130,11 @@ impl ExecutionBackend for CpuBackend {
         }
         if !weights.scale.is_finite() || weights.scale <= 0.0 {
             return Err(InferenceError::InvalidModel("invalid packed weight scale".into()));
+        }
+        if weights.zero_point != 0 {
+            return Err(InferenceError::InvalidModel(
+                "CPU INT4 linear currently requires symmetric zero-point-zero weights".into(),
+            ));
         }
         if weights.data.len() != weights.elements.div_ceil(2) {
             return Err(InferenceError::InvalidModel(
