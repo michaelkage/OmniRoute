@@ -1,9 +1,11 @@
 //! Backend-neutral inference contracts and a small CPU reference implementation.
 
+mod autoregressive;
 mod backend;
 mod model;
 mod stream;
 
+pub use autoregressive::{AutoregressiveGreedyGenerator, TokenDecoder};
 pub use backend::{BackendCapabilities, BackendKind, CpuBackend, DeviceRequest, ExecutionBackend, Tensor};
 pub use model::{BoundedFileModelLoader, FileModelLoader, ModelFile, ModelLoader, Tokenizer, DEFAULT_MAX_MODEL_BYTES};
 pub use stream::{
