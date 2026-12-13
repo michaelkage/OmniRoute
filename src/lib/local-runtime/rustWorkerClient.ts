@@ -8,6 +8,7 @@ export interface RustWorkerClientOptions {
   executable: string;
   args?: string[];
   cwd?: string;
+  /** Values are filtered through the worker environment allowlist; secrets are never inherited. */
   env?: NodeJS.ProcessEnv;
   startupTimeoutMs?: number;
   requestTimeoutMs?: number;
@@ -40,6 +41,11 @@ const MAX_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_INFLIGHT = 8;
 const MAX_INFLIGHT = 64;
 const DEFAULT_STDERR_BYTES = 16 * 1024;
+const WORKER_ENV_ALLOWLIST = [
+  "PATH", "HOME", "TMPDIR", "TMP", "TEMP", "SYSTEMROOT", "WINDIR",
+  "USERPROFILE", "PATHEXT", "LANG", "LC_ALL", "RUST_LOG",
+  "OMNIROUTE_RUST_RUNTIME", "OMNIROUTE_RUST_MODEL_DIR", "OMNIROUTE_RUST_LOG_LEVEL",
+] as const;
 
 function boundedInteger(value: number | undefined, fallback: number, max: number): number {
   if (value === undefined) return fallback;
@@ -47,6 +53,15 @@ function boundedInteger(value: number | undefined, fallback: number, max: number
     throw new RangeError(`value must be an integer between 1 and ${max}`);
   }
   return value;
+}
+
+function buildWorkerEnvironment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of WORKER_ENV_ALLOWLIST) {
+    const value = source[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return env;
 }
 
 /**
@@ -96,7 +111,7 @@ export class RustWorkerClient {
 
     const spawnOptions: SpawnOptions = {
       cwd: this.options.cwd,
-      env: this.options.env ?? process.env,
+      env: buildWorkerEnvironment(this.options.env ?? process.env),
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     };
