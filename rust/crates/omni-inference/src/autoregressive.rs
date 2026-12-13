@@ -50,7 +50,7 @@ impl AutoregressiveGreedyGenerator {
                 cancellation, &mut measuring_sink,
             )
         };
-        *metrics = recorder.finish(matches!(result, Err(InferenceError::Cancelled)));
+        *metrics = recorder.finish(matches!(&result, Err(InferenceError::Cancelled)));
         result
     }
 
