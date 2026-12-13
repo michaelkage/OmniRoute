@@ -1,3 +1,4 @@
+pub mod kv_cache;
 //! Tiered storage for KV-cache blocks and immutable model-weight pages.
 
 use std::collections::HashMap;
