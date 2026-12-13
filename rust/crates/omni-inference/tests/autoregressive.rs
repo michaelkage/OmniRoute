@@ -117,3 +117,40 @@ fn autoregressive_greedy_rejects_unbounded_context_configuration() {
     );
     assert!(matches!(result, Err(InferenceError::InvalidModel(_))));
 }
+
+#[test]
+fn generation_metrics_capture_ttft_throughput_memory_and_tokens() -> Result<(), Box<dyn std::error::Error>> {
+    let decoder = ScriptedDecoder {
+        outputs: vec![vec![0.1, 0.9], vec![0.8, 0.2]],
+        contexts: Mutex::new(Vec::new()),
+    };
+    let mut sink = VecSink::default();
+    let mut metrics = omni_inference::metrics::GenerationMetrics::default();
+    AutoregressiveGreedyGenerator.generate_to_sink_with_metrics(
+        &decoder, &[9, 8], GenerationConfig { max_tokens: 2, temperature: 0.0 },
+        8, None, &CancellationToken::new(), &mut sink, &mut metrics,
+    )?;
+    assert_eq!(metrics.prompt_tokens, 2);
+    assert_eq!(metrics.generated_tokens, 2);
+    assert!(metrics.time_to_first_token.is_some());
+    assert!(metrics.elapsed > std::time::Duration::ZERO);
+    assert!(metrics.tokens_per_second > 0.0);
+    assert!(!metrics.cancelled);
+    Ok(())
+}
+
+#[test]
+fn generation_metrics_mark_cooperative_cancellation() {
+    let decoder = ScriptedDecoder { outputs: vec![], contexts: Mutex::new(Vec::new()) };
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
+    let mut sink = VecSink::default();
+    let mut metrics = omni_inference::metrics::GenerationMetrics::default();
+    let result = AutoregressiveGreedyGenerator.generate_to_sink_with_metrics(
+        &decoder, &[1], GenerationConfig::default(), 8, None,
+        &cancellation, &mut sink, &mut metrics,
+    );
+    assert!(matches!(result, Err(InferenceError::Cancelled)));
+    assert!(metrics.cancelled);
+    assert_eq!(metrics.generated_tokens, 0);
+}
