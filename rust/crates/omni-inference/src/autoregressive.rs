@@ -1,4 +1,5 @@
 use crate::{CancellationToken, EventSink, GenerationConfig, GenerationEvent, InferenceError};
+use crate::metrics::{GenerationMetrics, GenerationMetricsRecorder};
 
 /// A model-specific autoregressive step. Implementations return one logit per
 /// vocabulary token for the supplied context. The decoder owns model execution;
@@ -14,6 +15,45 @@ pub trait TokenDecoder: Send + Sync {
 pub struct AutoregressiveGreedyGenerator;
 
 impl AutoregressiveGreedyGenerator {
+    /// Runs generation while collecting first-token latency, token throughput,
+    /// process RSS and cooperative-cancellation outcome.
+    pub fn generate_to_sink_with_metrics(
+        &self,
+        decoder: &dyn TokenDecoder,
+        initial_context: &[u32],
+        config: GenerationConfig,
+        max_context_tokens: usize,
+        eos_token_id: Option<u32>,
+        cancellation: &CancellationToken,
+        sink: &mut dyn EventSink,
+        metrics: &mut GenerationMetrics,
+    ) -> Result<(), InferenceError> {
+        struct MeasuringSink<'a> {
+            inner: &'a mut dyn EventSink,
+            recorder: &'a mut GenerationMetricsRecorder,
+        }
+        impl EventSink for MeasuringSink<'_> {
+            fn send(&mut self, event: GenerationEvent) -> Result<(), InferenceError> {
+                self.inner.send(event.clone())?;
+                if matches!(event, GenerationEvent::Token(_)) {
+                    self.recorder.record_token();
+                }
+                Ok(())
+            }
+        }
+
+        let mut recorder = GenerationMetrics::begin(initial_context.len());
+        let result = {
+            let mut measuring_sink = MeasuringSink { inner: sink, recorder: &mut recorder };
+            self.generate_to_sink(
+                decoder, initial_context, config, max_context_tokens, eos_token_id,
+                cancellation, &mut measuring_sink,
+            )
+        };
+        *metrics = recorder.finish(matches!(result, Err(InferenceError::Cancelled)));
+        result
+    }
+
     pub fn generate_to_sink(
         &self,
         decoder: &dyn TokenDecoder,
