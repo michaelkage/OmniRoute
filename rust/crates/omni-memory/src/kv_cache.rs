@@ -11,9 +11,22 @@ impl KvCache{
   if key.iter().chain(value.iter()).any(|v|!v.is_finite()){return Err(KvCacheError::NonFiniteValue);}
   let bytes=key.len().checked_add(value.len()).and_then(|n|n.checked_mul(4)).ok_or(KvCacheError::SizeOverflow)?;
   if bytes>self.max_bytes{return Err(KvCacheError::EntryTooLarge{requested:bytes,capacity:self.max_bytes});}
-  let id=(sequence,position);if let Some(old)=self.entries.remove(&id){self.used=self.used.saturating_sub(old.bytes);}
-  while self.used.saturating_add(bytes)>self.max_bytes{let victim=self.entries.iter().filter(|(_,e)|!e.pinned).min_by_key(|(_,e)|e.touched).map(|(id,_)|*id);let Some(victim)=victim else{return Err(KvCacheError::PinnedCapacityExhausted);};if let Some(old)=self.entries.remove(&victim){self.used=self.used.saturating_sub(old.bytes);self.metrics.evictions=self.metrics.evictions.saturating_add(1);}}
-  self.clock=self.clock.saturating_add(1);self.used=self.used.saturating_add(bytes);self.entries.insert(id,Entry{sequence,entry:KvEntry{key,value},bytes,touched:self.clock,pinned:false});self.refresh();Ok(())
+  let id=(sequence,position);
+  let old_bytes=self.entries.get(&id).map(|old|old.bytes).unwrap_or(0);
+  let old_pinned=self.entries.get(&id).map(|old|old.pinned).unwrap_or(false);
+  let projected=self.used.saturating_sub(old_bytes);
+  let required_reclaim=projected.saturating_add(bytes).saturating_sub(self.max_bytes);
+  let reclaimable=self.entries.iter().filter(|(entry_id,e)|**entry_id!=id&&!e.pinned)
+      .fold(0_usize,|total,(_,e)|total.saturating_add(e.bytes));
+  if reclaimable<required_reclaim{return Err(KvCacheError::PinnedCapacityExhausted);}
+  if let Some(old)=self.entries.remove(&id){self.used=self.used.saturating_sub(old.bytes);}
+  while self.used.saturating_add(bytes)>self.max_bytes{
+   let victim=self.entries.iter().filter(|(_,e)|!e.pinned).min_by_key(|(_,e)|e.touched).map(|(id,_)|*id);
+   let Some(victim)=victim else{return Err(KvCacheError::PinnedCapacityExhausted);};
+   if let Some(old)=self.entries.remove(&victim){self.used=self.used.saturating_sub(old.bytes);self.metrics.evictions=self.metrics.evictions.saturating_add(1);}
+  }
+  self.clock=self.clock.saturating_add(1);self.used=self.used.saturating_add(bytes);
+  self.entries.insert(id,Entry{sequence,entry:KvEntry{key,value},bytes,touched:self.clock,pinned:old_pinned});self.refresh();Ok(())
  }
  pub fn get(&mut self,sequence:u64,position:u32)->Option<KvEntry>{self.clock=self.clock.saturating_add(1);match self.entries.get_mut(&(sequence,position)){Some(e)=>{e.touched=self.clock;self.metrics.hits=self.metrics.hits.saturating_add(1);Some(e.entry.clone())},None=>{self.metrics.misses=self.metrics.misses.saturating_add(1);None}}}
  pub fn pin(&mut self,sequence:u64,position:u32,pinned:bool)->Result<(),KvCacheError>{let e=self.entries.get_mut(&(sequence,position)).ok_or(KvCacheError::MissingEntry)?;e.pinned=pinned;Ok(())}
