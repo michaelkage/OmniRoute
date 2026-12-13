@@ -47,7 +47,8 @@ fn dense_cpu_matmul_executes_matrix_products() -> Result<(), Box<dyn std::error:
 }
 
 #[test]
-fn cpu_packed_linear_rejects_unsupported_nonzero_zero_point() -> Result<(), Box<dyn std::error::Error>> {
+fn cpu_packed_linear_rejects_unsupported_nonzero_zero_point()
+-> Result<(), Box<dyn std::error::Error>> {
     use omni_quant::PackedTensor;
 
     let input = Tensor::new(vec![1], vec![1.0])?;
