@@ -12,7 +12,7 @@ The existing Next.js /api/v1/chat/completions route remains authoritative and un
 - Maximum frame size is 1 MiB, measured in UTF-8 bytes. Reject oversized and unterminated frames.
 - Every request uses v=1 and a unique non-empty id. Responses echo the id.
 - Node owns process lifecycle, restart/backoff, deadlines, client-disconnect propagation and bounded buffering.
-- A disconnected client sends cancel with target_id. Rust checks cancellation between model steps and before token delivery.
+- A disconnected client sends cancel with target_id. The generator API checks its CancellationToken between model steps and before token delivery. The current worker has no active generate operation, so cancel reports state=idle rather than claiming to have stopped inference.
 - Do not send API keys, cookies, provider credentials or session secrets to the worker.
 - Do not bind a TCP port by default. Prefer private child-process pipes.
 
@@ -24,13 +24,13 @@ The existing Next.js /api/v1/chat/completions route remains authoritative and un
 {"v":1,"id":"req-125","op":"cancel","target_id":"req-124"}
 ~~~
 
-The first worker milestone implements ping, capabilities and cancel. The generate operation is deliberately reserved and returns unsupported_operation until a concrete model format, tokenizer and transformer decoder are registered. It must never fabricate tokens or claim a model is loaded.
+The first worker milestone implements ping, capabilities and an idle-state cancel acknowledgement. Cancellation is implemented in the in-process generator API; the worker will bind request IDs to cancellation tokens when generation is wired in. The generate operation is deliberately reserved and returns unsupported_operation until a concrete model format, tokenizer and transformer decoder are registered. It must never fabricate tokens or claim a model is loaded.
 
 ## Responses
 
 ~~~json
 {"v":1,"id":"req-123","type":"result","ok":true,"result":{"status":"ready"}}
-{"v":1,"id":"req-125","type":"result","ok":true,"result":{"cancel_requested":"req-124"}}
+{"v":1,"id":"req-125","type":"result","ok":true,"result":{"target_id":"req-124","cancelled":false,"state":"idle"}}
 {"v":1,"id":"req-999","type":"error","ok":false,"error":{"code":"unsupported_operation","message":"operation is not available"}}
 ~~~
 
