@@ -83,7 +83,7 @@ fn autoregressive_greedy_bounds_context_by_evicting_oldest_tokens() -> Result<()
         &decoder, &[4, 5, 6], GenerationConfig { max_tokens: 2, temperature: 0.0 },
         3, None, &CancellationToken::new(), &mut sink,
     )?;
-    assert_eq!(*decoder.contexts.lock().expect("context lock"), vec![
+    assert_eq!(*decoder.contexts.lock()?, vec![
         vec![4, 5, 6], vec![5, 6, 1],
     ]);
     Ok(())
