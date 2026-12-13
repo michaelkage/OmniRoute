@@ -1,6 +1,5 @@
 use omni_inference::{BackendKind, CpuBackend, ExecutionBackend};
 use serde_json::{json, Value};
-use std::collections::HashSet;
 use std::io::{self, BufRead, Write};
 
 const PROTOCOL_VERSION: u64 = 1;
@@ -20,7 +19,6 @@ fn write_frame(output: &mut impl Write, frame: Value) -> io::Result<()> {
 fn worker() -> io::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout().lock();
-    let mut cancelled = HashSet::<String>::new();
     for line in stdin.lock().lines() {
         let line = match line {
             Ok(line) => line,
@@ -72,7 +70,6 @@ fn worker() -> io::Result<()> {
                 if target.is_empty() {
                     json!({"v":1,"id":id,"type":"error","ok":false,"error":{"code":"invalid_argument","message":"target_id is required"}})
                 } else {
-                    cancelled.insert(target.to_owned());
                     json!({"v":1,"id":id,"type":"result","ok":true,"result":{"cancel_requested":target}})
                 }
             }
