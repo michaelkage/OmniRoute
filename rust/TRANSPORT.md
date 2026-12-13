@@ -12,10 +12,11 @@ The existing Next.js /api/v1/chat/completions route remains authoritative and un
 - Maximum frame size is 1 MiB, measured in UTF-8 bytes. Reject oversized and unterminated frames.
 - Every request uses v=1 and a unique non-empty id. Responses echo the id.
 - `RustWorkerClient` owns one child process, performs ping and capabilities handshakes before marking it ready, correlates responses by request id, enforces request deadlines and an inflight ceiling, and retains only a bounded stderr tail.
+- The child receives an explicit environment allowlist (runtime paths, locale and Rust/OmniRoute runtime settings); API keys, cookies, provider credentials, session secrets and `NODE_OPTIONS` are not inherited.
 - A timed-out request terminates the worker because the current JSONL worker processes requests serially and its execution state is no longer safe to reuse.
 - The client instance is not restartable. Process restart/backoff orchestration is a separate host responsibility and is not implemented here.
 - A disconnected client sends cancel with target_id. The generator API checks its CancellationToken between model steps and before token delivery. The current worker has no active generate operation, so cancel reports state=idle rather than claiming to have stopped inference.
-- Do not send API keys, cookies, provider credentials or session secrets to the worker.
+- Do not send API keys, cookies, provider credentials or session secrets in request frames.
 - Do not bind a TCP port by default. Prefer private child-process pipes.
 
 ## Supported control frames
