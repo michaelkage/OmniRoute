@@ -108,8 +108,9 @@ impl AutoregressiveGreedyGenerator {
             let (token_id, _) = best.ok_or_else(|| {
                 InferenceError::InvalidModel("decoder returned no finite token logits".into())
             })?;
-            let token = u32::try_from(token_id)
-                .map_err(|_| InferenceError::InvalidModel("vocabulary token ID exceeds u32".into()))?;
+            let token = u32::try_from(token_id).map_err(|_| {
+                InferenceError::InvalidModel("vocabulary token ID exceeds u32".into())
+            })?;
 
             cancellation.check()?;
             sink.send(GenerationEvent::Token(token))?;
