@@ -1,4 +1,4 @@
-use omni_inference::FileModelReader;
+use omni_inference::{FileModelReader, TensorDescriptor};
 use std::path::PathBuf;
 
 fn temp_model_path() -> PathBuf {
@@ -24,8 +24,22 @@ fn bounded_file_tensor_loading_feeds_cpu_matrix_execution()
     std::fs::write(&path, bytes)?;
 
     let mut reader = FileModelReader::open(&path, 1024, 8)?;
-    let weights = reader.read_f32_tensor(0, vec![2, 2], 8)?;
-    let input = reader.read_f32_tensor(16, vec![2, 2], 4)?;
+    let weights = reader.load_tensor(
+        &TensorDescriptor {
+            name: "identity.weight".into(),
+            shape: vec![2, 2],
+            offset: 0,
+        },
+        8,
+    )?;
+    let input = reader.load_tensor(
+        &TensorDescriptor {
+            name: "fixture.input".into(),
+            shape: vec![2, 2],
+            offset: 16,
+        },
+        4,
+    )?;
     let output = input.matmul(&weights)?;
 
     assert_eq!(output.shape, vec![2, 2]);
