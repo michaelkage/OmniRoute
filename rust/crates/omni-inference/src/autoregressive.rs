@@ -1,0 +1,83 @@
+use crate::{CancellationToken, EventSink, GenerationConfig, GenerationEvent, InferenceError};
+
+/// A model-specific autoregressive step. Implementations return one logit per
+/// vocabulary token for the supplied context. The decoder owns model execution;
+/// this crate owns deterministic greedy selection and generation lifecycle.
+pub trait TokenDecoder: Send + Sync {
+    fn next_token_logits(&self, context: &[u32]) -> Result<Vec<f32>, InferenceError>;
+}
+
+/// Deterministic autoregressive greedy decoding. Ties resolve to the lowest
+/// token ID. Context is bounded by `max_context_tokens`; when full, the oldest
+/// token is evicted before the next model step.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AutoregressiveGreedyGenerator;
+
+impl AutoregressiveGreedyGenerator {
+    pub fn generate_to_sink(
+        &self,
+        decoder: &dyn TokenDecoder,
+        initial_context: &[u32],
+        config: GenerationConfig,
+        max_context_tokens: usize,
+        eos_token_id: Option<u32>,
+        cancellation: &CancellationToken,
+        sink: &mut dyn EventSink,
+    ) -> Result<(), InferenceError> {
+        cancellation.check()?;
+        if max_context_tokens == 0 {
+            return Err(InferenceError::InvalidModel(
+                "max_context_tokens must be greater than zero".into(),
+            ));
+        }
+        if !config.temperature.is_finite() || config.temperature != 0.0 {
+            return Err(InferenceError::InvalidModel(
+                "autoregressive greedy decoding requires temperature = 0".into(),
+            ));
+        }
+
+        let mut context = initial_context.to_vec();
+        if context.len() > max_context_tokens {
+            let keep_from = context.len() - max_context_tokens;
+            context.drain(..keep_from);
+        }
+
+        for _ in 0..config.max_tokens {
+            cancellation.check()?;
+            let logits = decoder.next_token_logits(&context)?;
+            cancellation.check()?;
+
+            let mut best: Option<(usize, f32)> = None;
+            for (token_id, logit) in logits.iter().copied().enumerate() {
+                if !logit.is_finite() {
+                    continue;
+                }
+                if best.is_none_or(|(_, best_logit)| logit > best_logit) {
+                    best = Some((token_id, logit));
+                }
+            }
+            let (token_id, _) = best.ok_or_else(|| {
+                InferenceError::InvalidModel(
+                    "decoder returned no finite token logits".into(),
+                )
+            })?;
+            let token = u32::try_from(token_id).map_err(|_| {
+                InferenceError::InvalidModel("vocabulary token ID exceeds u32".into())
+            })?;
+
+            cancellation.check()?;
+            sink.send(GenerationEvent::Token(token))?;
+            if eos_token_id == Some(token) {
+                break;
+            }
+
+            if context.len() == max_context_tokens {
+                context.remove(0);
+            }
+            context.push(token);
+        }
+
+        cancellation.check()?;
+        sink.send(GenerationEvent::Finished)
+    }
+}
