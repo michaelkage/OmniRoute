@@ -1,5 +1,6 @@
-pub mod kv_cache;
 //! Tiered storage for KV-cache blocks and immutable model-weight pages.
+
+pub mod kv_cache;
 
 use std::collections::HashMap;
 use std::fs::{self, File};
