@@ -11,12 +11,12 @@ struct ScriptedDecoder {
 
 impl TokenDecoder for ScriptedDecoder {
     fn next_token_logits(&self, context: &[u32]) -> Result<Vec<f32>, InferenceError> {
-        self.contexts.lock().map_err(|_| {
+        let mut contexts = self.contexts.lock().map_err(|_| {
             InferenceError::InvalidModel("test context lock poisoned".into())
-        })?.push(context.to_vec());
-        let index = self.contexts.lock().map_err(|_| {
-            InferenceError::InvalidModel("test context lock poisoned".into())
-        })?.len() - 1;
+        })?;
+        contexts.push(context.to_vec());
+        let index = contexts.len() - 1;
+        drop(contexts);
         self.outputs.get(index).cloned().ok_or_else(|| {
             InferenceError::InvalidModel("scripted decoder exhausted".into())
         })
@@ -34,7 +34,7 @@ impl EventSink for VecSink {
 }
 
 #[test]
-fn autoregressive_greedy_decodes_multiple_tokens_and_stops_at_eos() {
+fn autoregressive_greedy_decodes_multiple_tokens_and_stops_at_eos() -> Result<(), Box<dyn std::error::Error>> {
     let decoder = ScriptedDecoder {
         outputs: vec![vec![0.1, 0.9, 0.2], vec![0.8, 0.2, 0.1], vec![0.0, 0.0, 1.0]],
         contexts: Mutex::new(Vec::new()),
@@ -43,7 +43,7 @@ fn autoregressive_greedy_decodes_multiple_tokens_and_stops_at_eos() {
     AutoregressiveGreedyGenerator.generate_to_sink(
         &decoder, &[7], GenerationConfig { max_tokens: 10, temperature: 0.0 },
         8, Some(2), &CancellationToken::new(), &mut sink,
-    ).expect("generation succeeds");
+    )?;
 
     assert_eq!(sink.0, vec![
         GenerationEvent::Token(1),
@@ -51,13 +51,14 @@ fn autoregressive_greedy_decodes_multiple_tokens_and_stops_at_eos() {
         GenerationEvent::Token(2),
         GenerationEvent::Finished,
     ]);
-    assert_eq!(*decoder.contexts.lock().expect("context lock"), vec![
+    assert_eq!(*decoder.contexts.lock()?, vec![
         vec![7], vec![7, 1], vec![7, 1, 0],
     ]);
+    Ok(())
 }
 
 #[test]
-fn autoregressive_greedy_uses_lowest_token_id_for_ties() {
+fn autoregressive_greedy_uses_lowest_token_id_for_ties() -> Result<(), Box<dyn std::error::Error>> {
     let decoder = ScriptedDecoder {
         outputs: vec![vec![3.0, 3.0, 2.0]],
         contexts: Mutex::new(Vec::new()),
@@ -66,12 +67,13 @@ fn autoregressive_greedy_uses_lowest_token_id_for_ties() {
     AutoregressiveGreedyGenerator.generate_to_sink(
         &decoder, &[], GenerationConfig { max_tokens: 1, temperature: 0.0 },
         4, None, &CancellationToken::new(), &mut sink,
-    ).expect("generation succeeds");
+    )?;
     assert_eq!(sink.0, vec![GenerationEvent::Token(0), GenerationEvent::Finished]);
+    Ok(())
 }
 
 #[test]
-fn autoregressive_greedy_bounds_context_by_evicting_oldest_tokens() {
+fn autoregressive_greedy_bounds_context_by_evicting_oldest_tokens() -> Result<(), Box<dyn std::error::Error>> {
     let decoder = ScriptedDecoder {
         outputs: vec![vec![0.0, 1.0], vec![0.0, 1.0]],
         contexts: Mutex::new(Vec::new()),
@@ -80,10 +82,11 @@ fn autoregressive_greedy_bounds_context_by_evicting_oldest_tokens() {
     AutoregressiveGreedyGenerator.generate_to_sink(
         &decoder, &[4, 5, 6], GenerationConfig { max_tokens: 2, temperature: 0.0 },
         3, None, &CancellationToken::new(), &mut sink,
-    ).expect("generation succeeds");
+    )?;
     assert_eq!(*decoder.contexts.lock().expect("context lock"), vec![
         vec![4, 5, 6], vec![5, 6, 1],
     ]);
+    Ok(())
 }
 
 #[test]
