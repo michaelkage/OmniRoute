@@ -13,6 +13,15 @@ pub struct FileModelReader {
     max_read_bytes: usize,
 }
 
+/// Metadata supplied by a model-format parser. Offsets are byte offsets into
+/// the opened file; tensor payloads are decoded as row-major little-endian f32.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TensorDescriptor {
+    pub name: String,
+    pub shape: Vec<usize>,
+    pub offset: u64,
+}
+
 impl FileModelReader {
     /// Opens a model only when its total size is within max_model_bytes.
     /// Each subsequent range read is independently capped by max_read_bytes.
@@ -84,6 +93,24 @@ impl FileModelReader {
         let mut bytes = vec![0; length];
         self.file.read_exact(&mut bytes)?;
         Ok(bytes)
+    }
+
+    /// Resolves a named tensor descriptor into a host tensor using bounded reads.
+    pub fn load_tensor(
+        &mut self,
+        descriptor: &TensorDescriptor,
+        chunk_bytes: usize,
+    ) -> Result<crate::Tensor, InferenceError> {
+        if descriptor.name.trim().is_empty() {
+            return Err(InferenceError::InvalidModel(
+                "tensor descriptor name must not be empty".into(),
+            ));
+        }
+        self.read_f32_tensor(
+            descriptor.offset,
+            descriptor.shape.clone(),
+            chunk_bytes,
+        )
     }
 
     /// Loads a row-major little-endian f32 tensor from a model file. Reads are
