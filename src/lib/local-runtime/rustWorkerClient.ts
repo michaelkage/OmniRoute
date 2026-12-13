@@ -23,10 +23,7 @@ export interface RustWorkerCapabilities {
 }
 
 export class RustWorkerError extends Error {
-  constructor(
-    message: string,
-    readonly code: string,
-  ) {
+  constructor(message: string, readonly code: string) {
     super(message);
     this.name = "RustWorkerError";
   }
@@ -93,7 +90,9 @@ export class RustWorkerClient {
 
   async start(): Promise<RustWorkerCapabilities> {
     if (this.started && this.isRunning && this.capabilitiesValue) return this.capabilitiesValue;
-    if (this.child) throw new RustWorkerError("Rust worker cannot be restarted after shutdown", "worker_not_restartable");
+    if (this.child || this.stopping) {
+      throw new RustWorkerError("Rust worker cannot be restarted after shutdown", "worker_not_restartable");
+    }
 
     const spawnOptions: SpawnOptions = {
       cwd: this.options.cwd,
@@ -136,12 +135,13 @@ export class RustWorkerClient {
         throw new RustWorkerError("Rust worker did not return capabilities", "worker_capabilities_failed");
       }
       const raw = response.result;
+      const allowedOperations = new Set<RustWorkerOperation>(["ping", "capabilities", "cancel", "generate"]);
       if (
         typeof raw.backend !== "string" ||
         typeof raw.supports_i4 !== "boolean" ||
         typeof raw.supports_streaming !== "boolean" ||
         !Array.isArray(raw.operations) ||
-        raw.operations.some((operation) => typeof operation !== "string")
+        raw.operations.some((operation) => typeof operation !== "string" || !allowedOperations.has(operation as RustWorkerOperation))
       ) {
         throw new RustWorkerError("Rust worker capabilities have an invalid shape", "worker_protocol_error");
       }
@@ -176,7 +176,7 @@ export class RustWorkerClient {
         throw new TypeError("cancel requires a non-empty target_id");
       }
     }
-    return this.send({ op: operation, ...fields }, timeoutMs);
+    return this.send({ ...fields, op: operation }, timeoutMs);
   }
 
   stop(): void {
@@ -184,15 +184,12 @@ export class RustWorkerClient {
     this.stopping = true;
     this.started = false;
     this.child?.stdin.end();
-    if (this.child && this.child.exitCode === null) {
-      this.child.kill("SIGTERM");
-    }
+    if (this.child && this.child.exitCode === null) this.child.kill("SIGTERM");
     this.failAll(new RustWorkerError("Rust worker client stopped", "worker_stopped"));
   }
 
   private send(
-    request: Omit<Extract<RustWorkerRequest, { op: "ping" | "capabilities" }>, "v" | "id"> &
-      { op: RustWorkerOperation; [key: string]: unknown },
+    request: { op: RustWorkerOperation; [key: string]: unknown },
     timeoutMs: number,
     duringStartup = false,
   ): Promise<RustWorkerResponse> {
@@ -205,14 +202,14 @@ export class RustWorkerClient {
     }
     const timeout = boundedInteger(timeoutMs, this.requestTimeoutMs, MAX_TIMEOUT_MS);
     const id = `node-${++this.sequence}-${randomUUID()}`;
-    const frame = encodeRustWorkerFrame({ v: 1, id, ...request } as RustWorkerRequest);
+    const frame = encodeRustWorkerFrame({ ...request, v: 1, id } as RustWorkerRequest);
 
     return new Promise<RustWorkerResponse>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new RustWorkerError(`Rust worker request timed out after ${timeout}ms`, "worker_timeout"));
-        // A timed-out synchronous JSONL worker cannot safely abandon an unknown
-        // operation and continue reusing the same process.
+        // The worker processes JSONL requests serially. After a timeout its state is
+        // unknown, so kill it rather than allowing a later request to reuse it.
         this.child?.kill("SIGKILL");
       }, timeout);
       this.pending.set(id, { resolve, reject, timer });
@@ -246,7 +243,6 @@ export class RustWorkerClient {
   }
 
   private onStderr(chunk: Buffer): void {
-    if (this.maxStderrBytes <= 0) return;
     const tail = chunk.subarray(Math.max(0, chunk.length - this.maxStderrBytes));
     this.stderrChunks.push(tail);
     this.stderrBytes += tail.length;
