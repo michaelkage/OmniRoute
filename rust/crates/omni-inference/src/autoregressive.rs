@@ -36,11 +36,11 @@ impl AutoregressiveGreedyGenerator {
             ));
         }
 
-        let mut context = initial_context.to_vec();
-        if context.len() > max_context_tokens {
-            let keep_from = context.len() - max_context_tokens;
-            context.drain(..keep_from);
-        }
+        // Copy only the retained suffix. Copying the complete caller context and
+        // truncating afterward temporarily duplicates an arbitrarily large prompt,
+        // defeating the configured context-memory bound.
+        let keep_from = initial_context.len().saturating_sub(max_context_tokens);
+        let mut context = initial_context[keep_from..].to_vec();
 
         for _ in 0..config.max_tokens {
             cancellation.check()?;
