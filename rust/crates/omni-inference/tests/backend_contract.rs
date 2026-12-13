@@ -45,3 +45,18 @@ fn dense_cpu_matmul_executes_matrix_products() -> Result<(), Box<dyn std::error:
     assert_eq!(result.values, vec![19.0, 22.0, 43.0, 50.0]);
     Ok(())
 }
+
+#[test]
+fn cpu_packed_linear_rejects_unsupported_nonzero_zero_point() -> Result<(), Box<dyn std::error::Error>> {
+    use omni_quant::PackedTensor;
+
+    let input = Tensor::new(vec![1], vec![1.0])?;
+    let weights = PackedTensor {
+        data: vec![0x07],
+        elements: 1,
+        scale: 1.0,
+        zero_point: 1,
+    };
+    assert!(CpuBackend.forward(&input, &weights).is_err());
+    Ok(())
+}
