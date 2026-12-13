@@ -12,7 +12,7 @@ input.on("line", (line) => {
     response = { v: 1, id: request.id, type: "result", ok: true, result: { status: "ready" } };
   } else if (request.op === "capabilities") {
     response = { v: 1, id: request.id, type: "result", ok: true, result: {
-      backend: "cpu", supports_i4: true, supports_streaming: false,
+      backend: process.env.API_KEY || "cpu", supports_i4: true, supports_streaming: false,
       operations: ["ping", "capabilities", "cancel"]
     } };
   } else if (request.op === "cancel") {
@@ -40,6 +40,21 @@ test("starts worker only after ping and capability handshake", async () => {
     assert.equal(capabilities.supports_i4, true);
     assert.deepEqual(capabilities.operations, ["ping", "capabilities", "cancel"]);
     assert.equal(client.isRunning, true);
+  } finally {
+    client.stop();
+  }
+});
+
+test("does not forward API credentials into the worker environment", async () => {
+  const client = new RustWorkerClient({
+    executable: process.execPath,
+    args: ["-e", fakeWorker],
+    env: { PATH: process.env.PATH, API_KEY: "must-not-be-inherited" },
+  });
+
+  try {
+    const capabilities = await client.start();
+    assert.equal(capabilities.backend, "cpu");
   } finally {
     client.stop();
   }
