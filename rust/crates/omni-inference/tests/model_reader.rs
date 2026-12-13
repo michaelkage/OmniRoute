@@ -10,7 +10,8 @@ fn temp_path(label: &str) -> PathBuf {
 }
 
 #[test]
-fn file_model_reader_reads_bounded_ranges_without_loading_entire_file() -> Result<(), Box<dyn std::error::Error>> {
+fn file_model_reader_reads_bounded_ranges_without_loading_entire_file()
+-> Result<(), Box<dyn std::error::Error>> {
     let path = temp_path("range-reader");
     std::fs::write(&path, b"0123456789")?;
     let mut reader = FileModelReader::open(&path, 10, 4)?;
@@ -24,7 +25,8 @@ fn file_model_reader_reads_bounded_ranges_without_loading_entire_file() -> Resul
 }
 
 #[test]
-fn file_model_reader_rejects_ranges_over_per_read_budget() -> Result<(), Box<dyn std::error::Error>> {
+fn file_model_reader_rejects_ranges_over_per_read_budget()
+-> Result<(), Box<dyn std::error::Error>> {
     let path = temp_path("range-budget");
     std::fs::write(&path, b"0123456789")?;
     let mut reader = FileModelReader::open(&path, 10, 3)?;
@@ -35,7 +37,8 @@ fn file_model_reader_rejects_ranges_over_per_read_budget() -> Result<(), Box<dyn
 }
 
 #[test]
-fn file_model_reader_rejects_out_of_bounds_ranges() -> Result<(), Box<dyn std::error::Error>> {
+fn file_model_reader_rejects_out_of_bounds_ranges()
+-> Result<(), Box<dyn std::error::Error>> {
     let path = temp_path("range-bounds");
     std::fs::write(&path, b"0123456789")?;
     let mut reader = FileModelReader::open(&path, 10, 4)?;
@@ -46,7 +49,8 @@ fn file_model_reader_rejects_out_of_bounds_ranges() -> Result<(), Box<dyn std::e
 }
 
 #[test]
-fn file_model_reader_rejects_model_larger_than_budget() -> Result<(), Box<dyn std::error::Error>> {
+fn file_model_reader_rejects_model_larger_than_budget()
+-> Result<(), Box<dyn std::error::Error>> {
     let path = temp_path("range-model-budget");
     std::fs::write(&path, b"0123456789")?;
     let result = FileModelReader::open(&path, 9, 4);
@@ -59,10 +63,13 @@ fn file_model_reader_rejects_model_larger_than_budget() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn file_model_reader_loads_little_endian_f32_tensor_in_bounded_chunks() -> Result<(), Box<dyn std::error::Error>> {
+fn file_model_reader_loads_little_endian_f32_tensor_in_bounded_chunks()
+-> Result<(), Box<dyn std::error::Error>> {
     let path = temp_path("f32-tensor");
     let mut bytes = Vec::new();
-    for value in [1.25_f32, -2.5, 3.0, 4.5] { bytes.extend_from_slice(&value.to_le_bytes()); }
+    for value in [1.25_f32, -2.5, 3.0, 4.5] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
     std::fs::write(&path, bytes)?;
     let mut reader = FileModelReader::open(&path, 64, 8)?;
     let tensor = reader.read_f32_tensor(0, vec![2, 2], 4)?;
