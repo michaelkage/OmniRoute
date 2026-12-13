@@ -52,7 +52,7 @@ impl AutoregressiveGreedyGenerator {
                 if !logit.is_finite() {
                     continue;
                 }
-                if best.is_none_or(|(_, best_logit)| logit > best_logit) {
+                if best.map_or(true, |(_, best_logit)| logit > best_logit) {
                     best = Some((token_id, logit));
                 }
             }
