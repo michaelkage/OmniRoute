@@ -85,4 +85,45 @@ impl FileModelReader {
         self.file.read_exact(&mut bytes)?;
         Ok(bytes)
     }
+    /// Loads a row-major little-endian f32 tensor directly from a model file.
+    /// Reads are split into bounded, four-byte-aligned chunks; the complete
+    /// tensor is materialized only after its shape and byte range are validated.
+    pub fn read_f32_tensor(
+        &mut self,
+        offset: u64,
+        shape: Vec<usize>,
+        chunk_bytes: usize,
+    ) -> Result<crate::Tensor, InferenceError> {
+        if chunk_bytes < 4 {
+            return Err(InferenceError::InvalidModel("tensor chunk size must be at least four bytes".into()));
+        }
+        let elements = shape.iter().try_fold(1_usize, |count, dim| count.checked_mul(*dim))
+            .ok_or_else(|| InferenceError::InvalidModel("tensor dimensions overflow".into()))?;
+        let total_bytes = elements.checked_mul(4)
+            .ok_or_else(|| InferenceError::InvalidModel("tensor byte length overflow".into()))?;
+        let total_u64 = u64::try_from(total_bytes)
+            .map_err(|_| InferenceError::InvalidModel("tensor byte length is not addressable".into()))?;
+        let end = offset.checked_add(total_u64)
+            .ok_or_else(|| InferenceError::InvalidModel("tensor file range overflow".into()))?;
+        if end > self.file_len {
+            return Err(InferenceError::InvalidModel("tensor range exceeds model file length".into()));
+        }
+        let bounded_chunk = chunk_bytes.min(self.max_read_bytes) / 4 * 4;
+        if bounded_chunk == 0 {
+            return Err(InferenceError::InvalidModel("configured read budget cannot hold one f32".into()));
+        }
+        let mut values = Vec::with_capacity(elements);
+        let mut consumed = 0_usize;
+        while consumed < total_bytes {
+            let take = (total_bytes - consumed).min(bounded_chunk);
+            let start = offset.checked_add(consumed as u64)
+                .ok_or_else(|| InferenceError::InvalidModel("tensor chunk offset overflow".into()))?;
+            let bytes = self.read_range(start, take)?;
+            for chunk in bytes.chunks_exact(4) {
+                values.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+            }
+            consumed = consumed.saturating_add(take);
+        }
+        crate::Tensor::new(shape, values)
+    }
 }
