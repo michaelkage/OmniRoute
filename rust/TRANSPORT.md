@@ -1,0 +1,41 @@
+# Node.js to Rust local-runtime transport, protocol v1
+
+## Compatibility invariant
+
+The existing Next.js /api/v1/chat/completions route remains authoritative and unchanged. Rust is an optional local sidecar. Until the sidecar is explicitly enabled and a requested model has a registered model format, tokenizer and transformer decoder, requests continue through the existing TypeScript/provider pipeline.
+
+## Transport
+
+- Launch the pinned omni-local executable as a child process with the worker argument.
+- stdin and stdout carry UTF-8 JSON Lines: exactly one JSON object per line.
+- stdout is protocol-only. stderr is diagnostics only.
+- Maximum frame size is 1 MiB, measured in UTF-8 bytes. Reject oversized and unterminated frames.
+- Every request uses v=1 and a unique non-empty id. Responses echo the id.
+- Node owns process lifecycle, restart/backoff, deadlines, client-disconnect propagation and bounded buffering.
+- A disconnected client sends cancel with target_id. Rust checks cancellation between model steps and before token delivery.
+- Do not send API keys, cookies, provider credentials or session secrets to the worker.
+- Do not bind a TCP port by default. Prefer private child-process pipes.
+
+## Supported control frames
+
+~~~json
+{"v":1,"id":"req-123","op":"ping"}
+{"v":1,"id":"req-124","op":"capabilities"}
+{"v":1,"id":"req-125","op":"cancel","target_id":"req-124"}
+~~~
+
+The first worker milestone implements ping, capabilities and cancel. The generate operation is deliberately reserved and returns unsupported_operation until a concrete model format, tokenizer and transformer decoder are registered. It must never fabricate tokens or claim a model is loaded.
+
+## Responses
+
+~~~json
+{"v":1,"id":"req-123","type":"result","ok":true,"result":{"status":"ready"}}
+{"v":1,"id":"req-125","type":"result","ok":true,"result":{"cancel_requested":"req-124"}}
+{"v":1,"id":"req-999","type":"error","ok":false,"error":{"code":"unsupported_operation","message":"operation is not available"}}
+~~~
+
+For future generation, emit zero or more event frames (token and metrics) followed by exactly one terminal result or error frame. Cancellation is idempotent. Backpressure is mandatory; never accumulate unbounded output or request queues.
+
+## Security and rollout
+
+Use an unprivileged process, restrictive model-path allowlists, per-request resource limits and a dedicated model directory. The worker must not open arbitrary request-supplied filesystem paths. Enablement is explicit with OMNIROUTE_RUST_RUNTIME=1. Invalid or absent configuration falls back to the current provider path. No production traffic is routed to this worker until fixture-model integration tests, cancellation tests and memory-pressure tests pass.
