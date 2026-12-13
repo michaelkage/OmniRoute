@@ -45,7 +45,7 @@ The initial implementation intentionally does not add a second HTTP API until th
 
 ## Bounded tensor loading and CPU execution
 
-`FileModelReader` validates the model size, byte offsets, tensor shape and requested range before reading. `read_f32_tensor` loads row-major little-endian f32 tensors using aligned chunks no larger than the reader's configured per-read budget. The resulting tensor is materialized in host memory; use bounded tensor sizes and do not load an entire multi-gigabyte checkpoint as one tensor.
+`FileModelReader` validates the model size, byte offsets, tensor shape and requested range before reading. A model-format parser supplies a `TensorDescriptor` (name, shape and byte offset); `load_tensor` resolves it into a row-major little-endian f32 tensor using aligned chunks no larger than the reader's configured per-read budget. `read_f32_tensor` remains available for direct offset-based reads. The resulting tensor is materialized in host memory; use bounded tensor sizes and do not load an entire multi-gigabyte checkpoint as one tensor.
 
 The CPU backend supports vector and batched packed-INT4 linear execution. Packed weights are row-major `[output_features, input_features]`; activations are `[K]` or `[B,K]`. `Tensor::matmul` provides dense f32 `[M,K] × [K,N]` matrix multiplication. These are real CPU tensor operators, not a complete transformer architecture or tokenizer.
 
