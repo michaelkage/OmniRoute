@@ -108,7 +108,9 @@ impl FileModelReader {
             .checked_mul(4)
             .ok_or_else(|| InferenceError::InvalidModel("tensor byte length overflow".into()))?;
         let total_u64 = u64::try_from(total_bytes)
-            .map_err(|_| InferenceError::InvalidModel("tensor byte length is not addressable".into()))?;
+            .map_err(|_| {
+                InferenceError::InvalidModel("tensor byte length is not addressable".into())
+            })?;
         let end = offset
             .checked_add(total_u64)
             .ok_or_else(|| InferenceError::InvalidModel("tensor file range overflow".into()))?;
@@ -130,7 +132,9 @@ impl FileModelReader {
             let take = (total_bytes - consumed).min(bounded_chunk);
             let start = offset
                 .checked_add(consumed as u64)
-                .ok_or_else(|| InferenceError::InvalidModel("tensor chunk offset overflow".into()))?;
+                .ok_or_else(|| {
+                    InferenceError::InvalidModel("tensor chunk offset overflow".into())
+                })?;
             let bytes = self.read_range(start, take)?;
             for chunk in bytes.chunks_exact(4) {
                 values.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
