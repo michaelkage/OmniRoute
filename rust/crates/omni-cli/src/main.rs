@@ -19,18 +19,57 @@ fn write_frame(output: &mut impl Write, frame: Value) -> io::Result<()> {
     output.flush()
 }
 
-fn worker() -> io::Result<()> {
-    let stdin = io::stdin();
-    let mut stdout = io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(line) => line,
-            Err(error) => {
-                eprintln!("[omni-local] stdin read error: {error}");
-                break;
+fn read_bounded_line(
+    reader: &mut impl BufRead,
+) -> io::Result<Option<(Vec<u8>, bool)>> {
+    let mut line = Vec::with_capacity(4096);
+    let mut oversized = false;
+
+    loop {
+        let (consumed, complete) = {
+            let available = reader.fill_buf()?;
+            if available.is_empty() {
+                if line.is_empty() && !oversized {
+                    return Ok(None);
+                }
+                return Ok(Some((line, oversized)));
+            }
+
+            if let Some(newline) = available.iter().position(|byte| *byte == b'\\n') {
+                if !oversized && line.len().saturating_add(newline) <= MAX_FRAME_BYTES {
+                    line.extend_from_slice(&available[..newline]);
+                } else {
+                    oversized = true;
+                }
+                (newline + 1, true)
+            } else {
+                if !oversized
+                    && line.len().saturating_add(available.len()) <= MAX_FRAME_BYTES
+                {
+                    line.extend_from_slice(available);
+                } else {
+                    oversized = true;
+                }
+                (available.len(), false)
             }
         };
-        if line.len() > MAX_FRAME_BYTES {
+        reader.consume(consumed);
+        if complete {
+            return Ok(Some((line, oversized)));
+        }
+    }
+}
+
+fn worker() -> io::Result<()> {
+    let stdin = io::stdin();
+    let mut input = stdin.lock();
+    let mut stdout = io::stdout().lock();
+    loop {
+        let (line, oversized) = match read_bounded_line(&mut input)? {
+            Some(frame) => frame,
+            None => break,
+        };
+        if oversized {
             write_frame(
                 &mut stdout,
                 json!({
@@ -46,6 +85,25 @@ fn worker() -> io::Result<()> {
             )?;
             continue;
         }
+        let line = match String::from_utf8(line) {
+            Ok(line) => line,
+            Err(_) => {
+                write_frame(
+                    &mut stdout,
+                    json!({
+                        "v": PROTOCOL_VERSION,
+                        "id": null,
+                        "type": "error",
+                        "ok": false,
+                        "error": {
+                            "code": "invalid_utf8",
+                            "message": "request frame must be UTF-8"
+                        }
+                    }),
+                )?;
+                continue;
+            }
+        };
         let request: Value = match serde_json::from_str(&line) {
             Ok(value) => value,
             Err(_) => {
