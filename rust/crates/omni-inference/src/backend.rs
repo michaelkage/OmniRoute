@@ -63,7 +63,9 @@ impl Tensor {
         let (rows, inner, columns) = (self.shape[0], self.shape[1], rhs.shape[1]);
         let output_len = rows
             .checked_mul(columns)
-            .ok_or_else(|| InferenceError::InvalidModel("matmul output dimensions overflow".into()))?;
+            .ok_or_else(|| {
+                InferenceError::InvalidModel("matmul output dimensions overflow".into())
+            })?;
         let mut output = vec![0.0_f32; output_len];
 
         for row in 0..rows {
@@ -138,7 +140,9 @@ impl ExecutionBackend for CpuBackend {
         let output_features = weights.elements / input_features;
         let output_len = batch
             .checked_mul(output_features)
-            .ok_or_else(|| InferenceError::InvalidModel("linear output dimensions overflow".into()))?;
+            .ok_or_else(|| {
+                InferenceError::InvalidModel("linear output dimensions overflow".into())
+            })?;
         let mut output = vec![0.0_f32; output_len];
 
         for batch_index in 0..batch {
