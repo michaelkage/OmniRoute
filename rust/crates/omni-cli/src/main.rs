@@ -9,7 +9,10 @@ fn write_frame(output: &mut impl Write, frame: Value) -> io::Result<()> {
     let encoded = serde_json::to_vec(&frame)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     if encoded.len() > MAX_FRAME_BYTES {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "response frame exceeds 1 MiB"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "response frame exceeds 1 MiB",
+        ));
     }
     output.write_all(&encoded)?;
     output.write_all(b"\n")?;
@@ -28,19 +31,37 @@ fn worker() -> io::Result<()> {
             }
         };
         if line.len() > MAX_FRAME_BYTES {
-            write_frame(&mut stdout, json!({
-                "v": PROTOCOL_VERSION, "id": null, "type": "error", "ok": false,
-                "error": {"code": "frame_too_large", "message": "request exceeds 1 MiB"}
-            }))?;
+            write_frame(
+                &mut stdout,
+                json!({
+                    "v": PROTOCOL_VERSION,
+                    "id": null,
+                    "type": "error",
+                    "ok": false,
+                    "error": {
+                        "code": "frame_too_large",
+                        "message": "request exceeds 1 MiB"
+                    }
+                }),
+            )?;
             continue;
         }
         let request: Value = match serde_json::from_str(&line) {
             Ok(value) => value,
             Err(_) => {
-                write_frame(&mut stdout, json!({
-                    "v": PROTOCOL_VERSION, "id": null, "type": "error", "ok": false,
-                    "error": {"code": "invalid_json", "message": "request must be one JSON object per line"}
-                }))?;
+                write_frame(
+                    &mut stdout,
+                    json!({
+                        "v": PROTOCOL_VERSION,
+                        "id": null,
+                        "type": "error",
+                        "ok": false,
+                        "error": {
+                            "code": "invalid_json",
+                            "message": "request must be one JSON object per line"
+                        }
+                    }),
+                )?;
                 continue;
             }
         };
@@ -48,36 +69,95 @@ fn worker() -> io::Result<()> {
         let version = request.get("v").and_then(Value::as_u64);
         let op = request.get("op").and_then(Value::as_str).unwrap_or("");
         if id.is_empty() || version != Some(PROTOCOL_VERSION) {
-            write_frame(&mut stdout, json!({
-                "v": PROTOCOL_VERSION, "id": id, "type": "error", "ok": false,
-                "error": {"code": "invalid_envelope", "message": "v=1 and a non-empty string id are required"}
-            }))?;
+            write_frame(
+                &mut stdout,
+                json!({
+                    "v": PROTOCOL_VERSION,
+                    "id": id,
+                    "type": "error",
+                    "ok": false,
+                    "error": {
+                        "code": "invalid_envelope",
+                        "message": "v=1 and a non-empty string id are required"
+                    }
+                }),
+            )?;
             continue;
         }
+
         let response = match op {
-            "ping" => json!({"v":1,"id":id,"type":"result","ok":true,"result":{"status":"ready"}}),
+            "ping" => json!({
+                "v": 1,
+                "id": id,
+                "type": "result",
+                "ok": true,
+                "result": { "status": "ready" }
+            }),
             "capabilities" => {
-                let caps = CpuBackend.capabilities();
-                json!({"v":1,"id":id,"type":"result","ok":true,"result":{
-                    "backend": format!("{:?}", BackendKind::Cpu).to_lowercase(),
-                    "supports_i4": caps.supports_i4,
-                    "supports_streaming": caps.supports_streaming,
-                    "operations": ["ping","capabilities","cancel"]
-                }})
+                let capabilities = CpuBackend.capabilities();
+                json!({
+                    "v": 1,
+                    "id": id,
+                    "type": "result",
+                    "ok": true,
+                    "result": {
+                        "backend": format!("{:?}", BackendKind::Cpu).to_lowercase(),
+                        "supports_i4": capabilities.supports_i4,
+                        "supports_streaming": capabilities.supports_streaming,
+                        "operations": ["ping", "capabilities", "cancel"]
+                    }
+                })
             }
             "cancel" => {
-                let target = request.get("target_id").and_then(Value::as_str).unwrap_or("");
+                let target = request
+                    .get("target_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 if target.is_empty() {
-                    json!({"v":1,"id":id,"type":"error","ok":false,"error":{"code":"invalid_argument","message":"target_id is required"}})
+                    json!({
+                        "v": 1,
+                        "id": id,
+                        "type": "error",
+                        "ok": false,
+                        "error": {
+                            "code": "invalid_argument",
+                            "message": "target_id is required"
+                        }
+                    })
                 } else {
-                    json!({"v":1,"id":id,"type":"result","ok":true,"result":{"cancel_requested":target}})
+                    json!({
+                        "v": 1,
+                        "id": id,
+                        "type": "result",
+                        "ok": true,
+                        "result": {
+                            "target_id": target,
+                            "cancelled": false,
+                            "state": "idle"
+                        }
+                    })
                 }
             }
-            "generate" => json!({"v":1,"id":id,"type":"error","ok":false,"error":{
-                "code":"unsupported_operation",
-                "message":"generation is unavailable until a model format, tokenizer and transformer decoder are registered"
-            }}),
-            _ => json!({"v":1,"id":id,"type":"error","ok":false,"error":{"code":"unsupported_operation","message":"unknown operation"}}),
+            "generate" => json!({
+                "v": 1,
+                "id": id,
+                "type": "error",
+                "ok": false,
+                "error": {
+                    "code": "unsupported_operation",
+                    "message": "generation is unavailable until a model format, tokenizer and transformer decoder are registered"
+                }
+            }),
+            _ => json!({
+                "v": 1,
+                "id": id,
+                "type": "error",
+                "ok": false,
+                "error": {
+                    "code": "unsupported_operation",
+                    "message": "unknown operation"
+                }
+            }),
         };
         write_frame(&mut stdout, response)?;
     }
@@ -89,8 +169,12 @@ fn main() {
     match args.next().as_deref() {
         Some("backend") => {
             let capabilities = CpuBackend.capabilities();
-            println!("backend={:?} i4={} streaming={}", BackendKind::Cpu,
-                capabilities.supports_i4, capabilities.supports_streaming);
+            println!(
+                "backend={:?} i4={} streaming={}",
+                BackendKind::Cpu,
+                capabilities.supports_i4,
+                capabilities.supports_streaming
+            );
         }
         Some("worker") => {
             if let Err(error) = worker() {
@@ -98,7 +182,9 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        Some("version") | None => println!("OmniRoute local runtime {}", env!("CARGO_PKG_VERSION")),
+        Some("version") | None => {
+            println!("OmniRoute local runtime {}", env!("CARGO_PKG_VERSION"));
+        }
         Some(command) => {
             eprintln!("unknown command: {command}");
             eprintln!("usage: omni-local [version|backend|worker]");
