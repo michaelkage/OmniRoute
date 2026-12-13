@@ -19,9 +19,7 @@ fn write_frame(output: &mut impl Write, frame: Value) -> io::Result<()> {
     output.flush()
 }
 
-fn read_bounded_line(
-    reader: &mut impl BufRead,
-) -> io::Result<Option<(Vec<u8>, bool)>> {
+fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<(Vec<u8>, bool)>> {
     let mut line = Vec::with_capacity(4096);
     let mut oversized = false;
 
