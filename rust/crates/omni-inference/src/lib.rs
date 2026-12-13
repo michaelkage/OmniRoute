@@ -3,11 +3,13 @@
 mod autoregressive;
 mod backend;
 mod model;
+mod model_reader;
 mod stream;
 
 pub use autoregressive::{AutoregressiveGreedyGenerator, TokenDecoder};
 pub use backend::{BackendCapabilities, BackendKind, CpuBackend, DeviceRequest, ExecutionBackend, Tensor};
 pub use model::{BoundedFileModelLoader, FileModelLoader, ModelFile, ModelLoader, Tokenizer, DEFAULT_MAX_MODEL_BYTES};
+pub use model_reader::FileModelReader;
 pub use stream::{
     CancellationToken, EventSink, GenerationConfig, GenerationEvent, GreedyReferenceGenerator,
     SyncChannelEventSink, TokenGenerator,
