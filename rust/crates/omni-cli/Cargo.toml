@@ -10,6 +10,7 @@ name = "omni-local"
 path = "src/main.rs"
 
 [dependencies]
+serde_json = "1"
 omni-inference = { path = "../omni-inference" }
 omni-memory = { path = "../omni-memory" }
 omni-gateway = { path = "../omni-gateway" }
