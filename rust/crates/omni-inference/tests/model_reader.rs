@@ -57,3 +57,17 @@ fn file_model_reader_rejects_model_larger_than_budget() -> Result<(), Box<dyn st
     std::fs::remove_file(path)?;
     Ok(())
 }
+
+#[test]
+fn file_model_reader_loads_little_endian_f32_tensor_in_bounded_chunks() -> Result<(), Box<dyn std::error::Error>> {
+    let path = temp_path("f32-tensor");
+    let mut bytes = Vec::new();
+    for value in [1.25_f32, -2.5, 3.0, 4.5] { bytes.extend_from_slice(&value.to_le_bytes()); }
+    std::fs::write(&path, bytes)?;
+    let mut reader = FileModelReader::open(&path, 64, 8)?;
+    let tensor = reader.read_f32_tensor(0, vec![2, 2], 4)?;
+    assert_eq!(tensor.shape, vec![2, 2]);
+    assert_eq!(tensor.values, vec![1.25, -2.5, 3.0, 4.5]);
+    std::fs::remove_file(path)?;
+    Ok(())
+}
