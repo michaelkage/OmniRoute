@@ -105,3 +105,43 @@ test("does not permit restarting a stopped worker instance", async () => {
     (error: unknown) => error instanceof RustWorkerError && error.code === "worker_not_restartable",
   );
 });
+
+
+test("kills a worker after a request timeout instead of reusing uncertain state", async () => {
+  const slowWorker = fakeWorker.replace(
+    '  } else if (request.op === "cancel") {',
+    '  } else if (request.op === "cancel") {\n    return;',
+  );
+  const client = new RustWorkerClient({
+    executable: process.execPath,
+    args: ["-e", slowWorker],
+    requestTimeoutMs: 2_000,
+  });
+
+  try {
+    await client.start();
+    await assert.rejects(
+      client.request("cancel", { target_id: "slow-generation" }, 100),
+      (error: unknown) => error instanceof RustWorkerError && error.code === "worker_timeout",
+    );
+  } finally {
+    client.stop();
+  }
+});
+
+test("fails closed when the worker emits an uncorrelated response id", async () => {
+  const badWorker = fakeWorker.replace(
+    'id: request.id, type: "result"',
+    'id: "not-the-request-id", type: "result"',
+  );
+  const client = new RustWorkerClient({
+    executable: process.execPath,
+    args: ["-e", badWorker],
+    startupTimeoutMs: 2_000,
+  });
+
+  await assert.rejects(
+    client.start(),
+    (error: unknown) => error instanceof RustWorkerError && error.code === "worker_protocol_error",
+  );
+});
