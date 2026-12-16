@@ -123,10 +123,20 @@ export class RustWorkerClient {
     child.on("error", (error) => this.failAll(new RustWorkerError(`Rust worker process error: ${error.message}`, "worker_process_error")));
     child.on("close", (code, signal) => {
       this.started = false;
-      this.failAll(new RustWorkerError(
-        `Rust worker exited (code=${String(code)}, signal=${String(signal)})${this.diagnostics ? `: ${this.diagnostics}` : ""}`,
-        "worker_exited",
-      ));
+      let closeError: Error;
+      try {
+        this.decoder.finish();
+        closeError = new RustWorkerError(
+          `Rust worker exited (code=${String(code)}, signal=${String(signal)})${this.diagnostics ? `: ${this.diagnostics}` : ""}`,
+          "worker_exited",
+        );
+      } catch (error) {
+        closeError = new RustWorkerError(
+          `Rust worker closed with an incomplete protocol frame: ${error instanceof Error ? error.message : String(error)}`,
+          "worker_protocol_error",
+        );
+      }
+      this.failAll(closeError);
     });
 
     await new Promise<void>((resolve, reject) => {
@@ -246,7 +256,9 @@ export class RustWorkerClient {
           throw new RustWorkerError("Rust worker emitted an uncorrelated protocol error", "worker_protocol_error");
         }
         const pending = this.pending.get(response.id);
-        if (!pending) continue;
+        if (!pending) {
+          throw new RustWorkerError(`Rust worker returned an unknown response id: ${response.id}`, "worker_protocol_error");
+        }
         clearTimeout(pending.timer);
         this.pending.delete(response.id);
         pending.resolve(response);
