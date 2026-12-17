@@ -1,5 +1,4 @@
 use omni_memory::{MemoryConfig, MemoryTier, TieredMemory};
-use std::path::PathBuf;
 
 fn manager() -> Result<TieredMemory, Box<dyn std::error::Error>> {
     let path = std::env::temp_dir().join(format!(
@@ -12,7 +11,7 @@ fn manager() -> Result<TieredMemory, Box<dyn std::error::Error>> {
     Ok(TieredMemory::new(MemoryConfig {
         hot_capacity_bytes: 4,
         ram_capacity_bytes: 4,
-        disk_directory: PathBuf::from(path),
+        disk_directory: path,
     })?)
 }
 
