@@ -9,7 +9,8 @@ mod stream;
 
 pub use autoregressive::{AutoregressiveGreedyGenerator, TokenDecoder};
 pub use backend::{
-    BackendCapabilities, BackendKind, CpuBackend, DeviceRequest, ExecutionBackend, Tensor,
+    resolve_backend, BackendCapabilities, BackendKind, CpuBackend, DeviceRequest, ExecutionBackend,
+    Tensor,
 };
 pub use model::{
     BoundedFileModelLoader, FileModelLoader, ModelFile, ModelLoader, Tokenizer,
