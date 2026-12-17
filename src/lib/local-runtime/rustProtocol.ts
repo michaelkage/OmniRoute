@@ -38,11 +38,25 @@ export function decodeRustWorkerResponse(line: string): RustWorkerResponse {
     throw new TypeError("Rust worker response must be an object");
   }
   const response = value as Partial<RustWorkerResponse>;
-  if (response.v !== RUST_WORKER_PROTOCOL_VERSION ||
-      !(typeof response.id === "string" || response.id === null) ||
-      (response.type !== "result" && response.type !== "error") ||
-      typeof response.ok !== "boolean") {
+  if (
+    response.v !== RUST_WORKER_PROTOCOL_VERSION ||
+    !(response.id === null || (typeof response.id === "string" && response.id.length > 0)) ||
+    (response.type !== "result" && response.type !== "error") ||
+    typeof response.ok !== "boolean"
+  ) {
     throw new TypeError("Rust worker response envelope is invalid");
+  }
+  if (response.type === "result") {
+    if (response.ok !== true || response.result === null || typeof response.result !== "object" || Array.isArray(response.result) || response.error !== undefined) {
+      throw new TypeError("Rust worker result frame is invalid");
+    }
+  } else {
+    const error = response.error;
+    if (response.ok !== false || error === null || typeof error !== "object" ||
+        typeof error.code !== "string" || !error.code ||
+        typeof error.message !== "string" || !error.message || response.result !== undefined) {
+      throw new TypeError("Rust worker error frame is invalid");
+    }
   }
   return response as RustWorkerResponse;
 }
