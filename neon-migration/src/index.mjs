@@ -1,42 +1,29 @@
 import { randomUUID } from "node:crypto";
+import { claimMigrationLease, renewMigrationLease, completeMigrationLease, failMigrationLease } from "./lease.mjs";
 import { normalizePortalOrigin } from "./config.mjs";
 import { hashReadableBody } from "./stream-hash.mjs";
 import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
 import { parseTriggerDelivery } from "@neon/functions/triggers";
-import {
-  S3Client,
-  PutObjectCommand,
-  HeadObjectCommand,
-  GetObjectCommand,
-  DeleteObjectCommand,
-  PutBucketCorsCommand,
-} from "@aws-sdk/client-s3";
+import { PutObjectCommand, HeadObjectCommand, GetObjectCommand, DeleteObjectCommand, PutBucketCorsCommand, GetBucketCorsCommand } from "@aws-sdk/client-s3";
+import { createMigrationStorageClient } from "./storage-client.mjs";
+import { buildMigrationCorsConfiguration, migrationCorsAllows } from "./cors.mjs";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { parsePositiveInteger, validFormat, validDigest, validId, matchesBearerSecret } from "./contracts.mjs";
 
 const SECRET = process.env.OMNIROUTE_MIGRATION_SECRET;
-const PORTAL_ORIGIN = normalizePortalOrigin(process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN);;
+const PORTAL_ORIGIN = normalizePortalOrigin(process.env.OMNIROUTE_MIGRATION_PORTAL_ORIGIN);
 const BUCKET = process.env.OMNIROUTE_MIGRATION_BUCKET || "omniroute-migrations";
-const MAX_BYTES = Math.min(parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 128 * 1024 ** 2), 128 * 1024 ** 2);
+const MAX_BYTES = Math.min(parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_BYTES, 64 * 1024 ** 2), 64 * 1024 ** 2);
 const MAX_JSON_BYTES = Math.min(parsePositiveInteger(process.env.OMNIROUTE_MIGRATION_MAX_JSON_BYTES, 8 * 1024 ** 2), 8 * 1024 ** 2);
 const URL_TTL_SECONDS = 3600;
 const CLAIM_LEASE_SECONDS = 900;
 const MIGRATION_PREFIX = "omniroute/migrations/";
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3, idleTimeoutMillis: 10_000 });
 attachDatabasePool(pool);
-const s3 = new S3Client({
-  region: process.env.AWS_REGION || "us-east-2",
-  endpoint: process.env.AWS_ENDPOINT_URL_S3,
-  forcePathStyle: true,
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
-  },
-});
+const s3 = createMigrationStorageClient();
 
 let schemaReady;
-let corsReady;
 function json(data, status = 200, headers = {}) {
   return Response.json(data, {
     status,
@@ -77,9 +64,11 @@ async function ensureSchema() {
         uploaded_at timestamptz,
         claimed_at timestamptz,
         claim_lease_until timestamptz,
+        claim_token text,
         completed_at timestamptz,
         failure_code text
       );
+      ALTER TABLE omniroute_migrations ADD COLUMN IF NOT EXISTS claim_token text;
       CREATE INDEX IF NOT EXISTS omniroute_migrations_ready_idx
         ON omniroute_migrations (installation_id, state, created_at DESC);
       CREATE INDEX IF NOT EXISTS omniroute_migrations_expiry_idx
@@ -90,21 +79,6 @@ async function ensureSchema() {
     });
   }
   await schemaReady;
-  if (!corsReady) {
-    corsReady = s3.send(new PutBucketCorsCommand({
-      Bucket: BUCKET,
-      CORSConfiguration: {
-        CORSRules: [{
-          AllowedOrigins: [PORTAL_ORIGIN],
-          AllowedMethods: ["PUT", "GET", "HEAD"],
-          AllowedHeaders: ["*"],
-          ExposeHeaders: ["ETag"],
-          MaxAgeSeconds: 3600,
-        }],
-      },
-    })).catch((error) => { corsReady = undefined; throw error; });
-  }
-  await corsReady;
 }
 async function findMigration(id, installationId) {
   const result = await pool.query(
@@ -166,6 +140,16 @@ async function route(request) {
     return json({ ok: true, ...(await cleanupExpiredMigrations()) });
   }
 
+  if (request.method === "POST" && path === "/v1/admin/cors") {
+    const configuration = buildMigrationCorsConfiguration(PORTAL_ORIGIN);
+    await s3.send(new PutBucketCorsCommand({ Bucket: BUCKET, CORSConfiguration: configuration }));
+    const applied = await s3.send(new GetBucketCorsCommand({ Bucket: BUCKET }));
+    if (!migrationCorsAllows(applied, PORTAL_ORIGIN)) {
+      throw new Error("Migration bucket CORS read-back failed validation.");
+    }
+    return json({ ok: true, bucket: BUCKET, origin: PORTAL_ORIGIN });
+  }
+
   if (request.method === "POST" && path === "/v1/migrations") {
     const body = await request.json().catch(() => null);
     const format = validFormat(body?.filename);
@@ -216,7 +200,7 @@ async function route(request) {
     try {
       await client.query("BEGIN");
       const selected = await client.query(
-        "SELECT object_key, state, completed_at, claim_lease_until FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 FOR UPDATE",
+        "SELECT object_key, state, completed_at, claim_lease_until, claim_token FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 FOR UPDATE",
         [id, installationId],
       );
       const migration = selected.rows[0];
@@ -224,13 +208,13 @@ async function route(request) {
         await client.query("ROLLBACK");
         return json({ error: "Not found." }, 404);
       }
-      if (!["completed", "failed"].includes(migration.state) || migration.claim_lease_until || (migration.state === "completed" && !migration.completed_at)) {
+      if (!["completed", "failed"].includes(migration.state) || migration.claim_lease_until || migration.claim_token || (migration.state === "completed" && !migration.completed_at)) {
         await client.query("ROLLBACK");
         return json({ error: "Only previously completed migrations without an active restore can be purged." }, 409);
       }
       await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: migration.object_key }));
       await client.query(
-        "DELETE FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 AND state IN ('completed','failed') AND claim_lease_until IS NULL",
+        "DELETE FROM omniroute_migrations WHERE id=$1 AND installation_id=$2 AND state IN ('completed','failed') AND claim_lease_until IS NULL AND claim_token IS NULL",
         [id, installationId],
       );
       await client.query("COMMIT");
@@ -304,22 +288,11 @@ async function route(request) {
   }
 
   if (action === "claim") {
-    const result = await pool.query(
-      `UPDATE omniroute_migrations
-       SET state='restoring', claimed_at=COALESCE(claimed_at, now()), failure_code=NULL,
-           claim_lease_until=now() + ($2 * interval '1 second')
-       WHERE id=$1 AND installation_id=$3
-         AND (
-           (state='completed' AND completed_at IS NOT NULL)
-           OR (state='ready' AND expires_at > now())
-           OR (state='failed' AND (expires_at > now() OR completed_at IS NOT NULL))
-           OR (state='restoring' AND claim_lease_until < now()
-               AND (expires_at > now() OR completed_at IS NOT NULL))
-         )
-       RETURNING * `,
-      [id, CLAIM_LEASE_SECONDS, installationId],
-    );
-    const claimed = result.rows[0];
+    const claimed = await claimMigrationLease(pool, {
+      id,
+      installationId,
+      leaseSeconds: CLAIM_LEASE_SECONDS,
+    });
     if (!claimed) return json({ error: "Migration is not ready to restore." }, 409);
     const downloadUrl = await getSignedUrl(
       s3,
@@ -334,29 +307,36 @@ async function route(request) {
       sha256: claimed.sha256,
       downloadUrl,
       leaseUntil: claimed.claim_lease_until,
+      claimToken: claimed.claim_token,
     });
   }
 
   if (action === "renew") {
-    const result = await pool.query(
-      `UPDATE omniroute_migrations
-       SET claim_lease_until=now() + ($2 * interval '1 second')
-       WHERE id=$1 AND installation_id=$3 AND state='restoring' AND claim_lease_until > now()
-       RETURNING claim_lease_until`,
-      [id, CLAIM_LEASE_SECONDS, installationId],
+    const body = await request.json().catch(() => ({}));
+    const renewed = await renewMigrationLease(pool, {
+      id,
+      installationId,
+      claimToken: body?.claimToken,
+      leaseSeconds: CLAIM_LEASE_SECONDS,
+    });
+    if (!renewed) return json({ error: "Restore lease is not active or is owned by another worker." }, 409);
+    const downloadUrl = await getSignedUrl(
+      s3,
+      new GetObjectCommand({ Bucket: BUCKET, Key: migration.object_key }),
+      { expiresIn: URL_TTL_SECONDS },
     );
-    if (!result.rowCount) return json({ error: "Restore lease is not active." }, 409);
-    return json({ id, leaseUntil: result.rows[0].claim_lease_until });
+    return json({ id, leaseUntil: renewed.claim_lease_until, downloadUrl });
   }
 
   if (action === "complete") {
     if (migration.state === "completed") return json({ id, state: "completed" });
-    const result = await pool.query(
-      `UPDATE omniroute_migrations SET state='completed', completed_at=now(), claim_lease_until=NULL
-       WHERE id=$1 AND installation_id=$2 AND state='restoring' AND claim_lease_until > now() RETURNING id`,
-      [id, installationId],
-    );
-    return result.rowCount ? json({ id, state: "completed" }) : json({ error: "Restore lease is not active." }, 409);
+    const body = await request.json().catch(() => ({}));
+    const completed = await completeMigrationLease(pool, {
+      id,
+      installationId,
+      claimToken: body?.claimToken,
+    });
+    return completed ? json({ id, state: "completed" }) : json({ error: "Restore lease is not active or is owned by another worker." }, 409);
   }
 
   if (action === "fail") {
@@ -366,13 +346,14 @@ async function route(request) {
       "installed_file_mismatch", "interrupted_install",
     ]);
     const code = allowedCodes.has(body?.failureCode) ? body.failureCode : "restore_failed";
-    const result = await pool.query(
-      `UPDATE omniroute_migrations SET state='failed', failure_code=$2, claim_lease_until=NULL
-       WHERE id=$1 AND installation_id=$3 AND state='restoring' AND claim_lease_until > now()`,
-      [id, code, installationId],
-    );
-    if (!result.rowCount && migration.state !== "failed") {
-      return json({ error: "Restore lease is not active." }, 409);
+    const failed = await failMigrationLease(pool, {
+      id,
+      installationId,
+      claimToken: body?.claimToken,
+      failureCode: code,
+    });
+    if (!failed && migration.state !== "failed") {
+      return json({ error: "Restore lease is not active or is owned by another worker." }, 409);
     }
     return json({ id, state: "failed" });
   }
