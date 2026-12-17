@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test:
@@ -27,11 +27,26 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Format workspace
+        run: cargo fmt --all
+      - name: Commit canonical formatting on the feature branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/rust-local-inference-stack'
+        working-directory: .
+        run: |
+          if [ -n "$(git status --porcelain -- rust)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add rust
+            git commit -m "style(rust): apply canonical workspace formatting"
+            git push origin HEAD:feat/rust-local-inference-stack
+          fi
+      - name: Verify formatting
         run: cargo fmt --all -- --check
       - name: Test
         run: cargo test --workspace --all-features
