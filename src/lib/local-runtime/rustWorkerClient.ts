@@ -232,9 +232,10 @@ export class RustWorkerClient {
     return new Promise<RustWorkerResponse>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        this.started = false;
+        this.stopping = true;
         reject(new RustWorkerError(`Rust worker request timed out after ${timeout}ms`, "worker_timeout"));
-        // The worker processes JSONL requests serially. After a timeout its state is
-        // unknown, so kill it rather than allowing a later request to reuse it.
+        // The serial worker state is uncertain after a timeout; poison and terminate it.
         this.child?.kill("SIGKILL");
       }, timeout);
       this.pending.set(id, { resolve, reject, timer });
@@ -264,6 +265,8 @@ export class RustWorkerClient {
         pending.resolve(response);
       }
     } catch (error) {
+      this.started = false;
+      this.stopping = true;
       this.failAll(error instanceof Error ? error : new Error(String(error)));
       this.child?.kill("SIGKILL");
     }
