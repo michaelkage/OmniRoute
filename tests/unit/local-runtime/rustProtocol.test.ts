@@ -28,3 +28,24 @@ test("rejects malformed response envelopes and unterminated frames", () => {
   decoder.push(Buffer.from("{\"v\":1"));
   assert.throws(() => decoder.finish());
 });
+
+
+test("rejects contradictory result and error payloads", () => {
+  assert.throws(() => decodeRustWorkerResponse(
+    JSON.stringify({ v: 1, id: "x", type: "result", ok: false, result: { status: "ready" } }),
+  ), /result frame is invalid/);
+  assert.throws(() => decodeRustWorkerResponse(
+    JSON.stringify({ v: 1, id: "x", type: "error", ok: true, error: { code: "bad", message: "bad" } }),
+  ), /error frame is invalid/);
+  assert.throws(() => decodeRustWorkerResponse(
+    JSON.stringify({ v: 1, id: "x", type: "error", ok: false, error: { code: "", message: "bad" } }),
+  ), /error frame is invalid/);
+});
+
+test("accepts a correctly shaped worker error response", () => {
+  const response = decodeRustWorkerResponse(
+    JSON.stringify({ v: 1, id: "x", type: "error", ok: false, error: { code: "unsupported_operation", message: "not available" } }),
+  );
+  assert.equal(response.ok, false);
+  assert.equal(response.error?.code, "unsupported_operation");
+});
