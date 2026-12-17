@@ -6,6 +6,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import {
   migrationMarkerPath,
+  readMigrationMarker,
   hashFile,
   installedMigrationMatches,
   writeMigrationMarker,
@@ -25,6 +26,7 @@ function claimFor(id, format, bytes) {
     format,
     byteLength: bytes.length,
     sha256: createHash("sha256").update(bytes).digest("hex"),
+    claimToken: "123e4567-e89b-42d3-a456-426614174000",
   };
 }
 
@@ -42,6 +44,7 @@ test("records and verifies an installed SQLite migration marker", async () => {
     assert.equal(await installedMigrationMatches({ dataDir: f.dir, sqlitePath: sqlite, jsonPath: json, claim }), true);
     assert.deepEqual(await hashFile(sqlite), { byteLength: bytes.length, sha256: claim.sha256 });
     assert.equal(fs.existsSync(migrationMarkerPath(f.dir, claim.id)), true);
+    assert.equal(readMigrationMarker(f.dir, claim.id)?.claimToken, claim.claimToken);
   } finally {
     f.cleanup();
   }
@@ -86,6 +89,18 @@ test("rejects modified files and mismatched markers", async () => {
       jsonPath: path.join(f.dir, "db.json"),
       claim: { ...claim, sha256: "0".repeat(64) },
     }), false);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("rejects markers without a valid per-claim ownership token", () => {
+  const f = fixture();
+  try {
+    const bytes = Buffer.from("sqlite-migration-fixture");
+    const claim = claimFor("123e4567-e89b-42d3-a456-426614174004", "sqlite", bytes);
+    assert.throws(() => writeMigrationMarker(f.dir, { ...claim, claimToken: undefined }), /Invalid remote migration claim token/);
+    assert.throws(() => writeMigrationMarker(f.dir, { ...claim, claimToken: "not-a-token" }), /Invalid remote migration claim token/);
   } finally {
     f.cleanup();
   }
