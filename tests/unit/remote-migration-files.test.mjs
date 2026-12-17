@@ -45,6 +45,9 @@ test("records and verifies an installed SQLite migration marker", async () => {
     assert.deepEqual(await hashFile(sqlite), { byteLength: bytes.length, sha256: claim.sha256 });
     assert.equal(fs.existsSync(migrationMarkerPath(f.dir, claim.id)), true);
     assert.equal(readMigrationMarker(f.dir, claim.id)?.claimToken, claim.claimToken);
+    const renewedClaim = { ...claim, claimToken: "223e4567-e89b-42d3-a456-426614174001" };
+    writeMigrationMarker(f.dir, renewedClaim);
+    assert.equal(readMigrationMarker(f.dir, claim.id)?.claimToken, renewedClaim.claimToken);
   } finally {
     f.cleanup();
   }
