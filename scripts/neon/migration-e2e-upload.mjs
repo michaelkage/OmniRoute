@@ -212,7 +212,7 @@ async function reclaim(id) {
   assert(result.response.ok, `Expired lease was not recoverable: HTTP ${result.response.status}`);
   await request(`/v1/migrations/${id}/fail`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ failureCode: "interrupted_install" }),
+    body: JSON.stringify({ claimToken: result.body.claimToken, failureCode: "interrupted_install" }),
   });
   process.stdout.write(JSON.stringify({ leaseRecovery: "passed", migrationId: id }) + "\n");
 }
@@ -263,9 +263,10 @@ async function main() {
   ]);
   assert(claims.filter((claim) => claim.response.ok).length === 1, "Concurrent claims did not produce exactly one lease owner.");
   assert(claims.filter((claim) => claim.response.status === 409).length === 1, "Losing concurrent claim did not receive HTTP 409.");
+  const winningClaim = claims.find((claim) => claim.response.ok);
   await request(`/v1/migrations/${concurrency.id}/fail`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ failureCode: "interrupted_install" }),
+    body: JSON.stringify({ claimToken: winningClaim.body.claimToken, failureCode: "interrupted_install" }),
   });
 
   const lease = await uploadAndFinalize("omniroute-lease-recovery.sqlite", sqlite);
@@ -277,7 +278,7 @@ async function main() {
   assert(purgeClaim.response.ok, "Could not claim migration for explicit purge test.");
   await request(`/v1/migrations/${purge.id}/fail`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ failureCode: "interrupted_install" }),
+    body: JSON.stringify({ claimToken: purgeClaim.body.claimToken, failureCode: "interrupted_install" }),
   });
   const purged = await request(`/v1/admin/migrations/${purge.id}/purge`, { method: "POST" });
   assert(purged.response.ok, `Explicit purge failed: HTTP ${purged.response.status}`);
