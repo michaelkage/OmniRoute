@@ -2,6 +2,8 @@
 
 pub mod kv_cache;
 
+pub use kv_cache::{KvCache, KvCacheError, KvCacheMetrics, KvEntry};
+
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Write};
