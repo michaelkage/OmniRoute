@@ -8,6 +8,8 @@ on:
       - fix/neon-restore-lease-and-snapshot-guards
     paths:
       - "neon-migration/**"
+      - "scripts/neon/**"
+      - "tests/unit/remote-migration-*.test.mjs"
       - ".github/workflows/render-deployment-validation.yml"
   pull_request:
     branches:
