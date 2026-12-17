@@ -27,3 +27,26 @@ test("does not accept policies missing a signed upload header or method", () => 
   config.CORSRules[0].AllowedMethods = ["GET"];
   assert.equal(migrationCorsAllows(config, "https://michaelkage.github.io"), false);
 });
+
+test("rejects wildcard or broader-than-required CORS policies", () => {
+  const origin = "https://michaelkage.github.io";
+  const wildcardHeader = buildMigrationCorsConfiguration(origin);
+  wildcardHeader.CORSRules[0].AllowedHeaders = ["*"];
+  assert.equal(migrationCorsAllows(wildcardHeader, origin), false);
+
+  const wildcardOrigin = buildMigrationCorsConfiguration(origin);
+  wildcardOrigin.CORSRules[0].AllowedOrigins = ["*"];
+  assert.equal(migrationCorsAllows(wildcardOrigin, origin), false);
+
+  const extraMethod = buildMigrationCorsConfiguration(origin);
+  extraMethod.CORSRules[0].AllowedMethods.push("POST");
+  assert.equal(migrationCorsAllows(extraMethod, origin), false);
+
+  const extraHeader = buildMigrationCorsConfiguration(origin);
+  extraHeader.CORSRules[0].AllowedHeaders.push("authorization");
+  assert.equal(migrationCorsAllows(extraHeader, origin), false);
+
+  const extraRule = buildMigrationCorsConfiguration(origin);
+  extraRule.CORSRules.push(extraRule.CORSRules[0]);
+  assert.equal(migrationCorsAllows(extraRule, origin), false);
+});
