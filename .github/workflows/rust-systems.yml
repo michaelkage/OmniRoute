@@ -31,7 +31,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: rust -> rust/target
+          workspaces: rust -> target
       - name: Format workspace
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Test
