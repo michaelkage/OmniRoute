@@ -41,9 +41,7 @@ fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<(Vec<u8>, b
                 }
                 (newline + 1, true)
             } else {
-                if !oversized
-                    && line.len().saturating_add(available.len()) <= MAX_FRAME_BYTES
-                {
+                if !oversized && line.len().saturating_add(available.len()) <= MAX_FRAME_BYTES {
                     line.extend_from_slice(available);
                 } else {
                     oversized = true;

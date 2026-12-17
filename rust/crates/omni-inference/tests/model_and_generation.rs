@@ -1,14 +1,17 @@
 use omni_inference::{
     BoundedFileModelLoader, CancellationToken, CpuBackend, EventSink, FileModelLoader,
     GenerationConfig, GenerationEvent, GreedyReferenceGenerator, InferenceError, ModelLoader,
-    SyncChannelEventSink, TokenGenerator, Tensor,
+    SyncChannelEventSink, Tensor, TokenGenerator,
 };
 use omni_quant::quantize_i4;
 use std::path::PathBuf;
 
 fn temp_path(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("omni-{label}-{}-{}.bin", std::process::id(),
-        std::thread::current().name().unwrap_or("test")))
+    std::env::temp_dir().join(format!(
+        "omni-{label}-{}-{}.bin",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("test")
+    ))
 }
 
 #[test]
@@ -22,11 +25,18 @@ fn file_loader_reads_model_bytes_from_disk() -> Result<(), Box<dyn std::error::E
 }
 
 #[test]
-fn bounded_loader_rejects_oversized_model_before_reading() -> Result<(), Box<dyn std::error::Error>> {
+fn bounded_loader_rejects_oversized_model_before_reading() -> Result<(), Box<dyn std::error::Error>>
+{
     let path = temp_path("oversized");
     std::fs::write(&path, [1_u8, 2, 3, 4, 5])?;
     let result = BoundedFileModelLoader::new(4).load(&path);
-    assert!(matches!(result, Err(InferenceError::ModelTooLarge { limit: 4, actual: 5 })));
+    assert!(matches!(
+        result,
+        Err(InferenceError::ModelTooLarge {
+            limit: 4,
+            actual: 5
+        })
+    ));
     std::fs::remove_file(path)?;
     Ok(())
 }
@@ -36,9 +46,18 @@ fn generation_hook_emits_token_then_finish() -> Result<(), Box<dyn std::error::E
     let input = Tensor::new(vec![2], vec![1.0, 0.5])?;
     let weights = quantize_i4(&[0.5, 1.0])?;
     let events = GreedyReferenceGenerator.generate(
-        &CpuBackend, &input, &weights, GenerationConfig { max_tokens: 8, temperature: 0.0 },
+        &CpuBackend,
+        &input,
+        &weights,
+        GenerationConfig {
+            max_tokens: 8,
+            temperature: 0.0,
+        },
     )?;
-    assert!(matches!(events.as_slice(), [GenerationEvent::Token(_), GenerationEvent::Finished]));
+    assert!(matches!(
+        events.as_slice(),
+        [GenerationEvent::Token(_), GenerationEvent::Finished]
+    ));
     Ok(())
 }
 
@@ -58,7 +77,12 @@ fn cancelled_generation_does_not_call_sink() -> Result<(), Box<dyn std::error::E
     let weights = quantize_i4(&[0.5, 1.0])?;
     let mut sink = CountingSink(0);
     let result = GreedyReferenceGenerator.generate_to_sink(
-        &CpuBackend, &input, &weights, GenerationConfig::default(), &cancellation, &mut sink,
+        &CpuBackend,
+        &input,
+        &weights,
+        GenerationConfig::default(),
+        &cancellation,
+        &mut sink,
     );
     assert!(matches!(result, Err(InferenceError::Cancelled)));
     assert_eq!(sink.0, 0);
@@ -77,8 +101,12 @@ fn sink_failure_is_propagated_without_emitting_finish() -> Result<(), Box<dyn st
     let input = Tensor::new(vec![2], vec![1.0, 0.5])?;
     let weights = quantize_i4(&[0.5, 1.0])?;
     let result = GreedyReferenceGenerator.generate_to_sink(
-        &CpuBackend, &input, &weights, GenerationConfig::default(),
-        &CancellationToken::new(), &mut ClosedSink,
+        &CpuBackend,
+        &input,
+        &weights,
+        GenerationConfig::default(),
+        &CancellationToken::new(),
+        &mut ClosedSink,
     );
     assert!(matches!(result, Err(InferenceError::OutputClosed)));
     Ok(())
@@ -94,13 +122,20 @@ fn bounded_channel_sink_delivers_events_in_order() -> Result<(), Box<dyn std::er
     let worker = std::thread::spawn(move || {
         let mut sink = SyncChannelEventSink::new(&sender);
         GreedyReferenceGenerator.generate_to_sink(
-            &CpuBackend, &input, &weights, GenerationConfig::default(), &cancellation, &mut sink,
+            &CpuBackend,
+            &input,
+            &weights,
+            GenerationConfig::default(),
+            &cancellation,
+            &mut sink,
         )
     });
 
     assert!(matches!(receiver.recv()?, GenerationEvent::Token(_)));
     assert_eq!(receiver.recv()?, GenerationEvent::Finished);
-    worker.join().map_err(|_| std::io::Error::other("generation worker panicked"))??;
+    worker
+        .join()
+        .map_err(|_| std::io::Error::other("generation worker panicked"))??;
     Ok(())
 }
 
@@ -112,8 +147,12 @@ fn bounded_channel_sink_reports_disconnected_consumer() -> Result<(), Box<dyn st
     drop(receiver);
     let mut sink = SyncChannelEventSink::new(&sender);
     let result = GreedyReferenceGenerator.generate_to_sink(
-        &CpuBackend, &input, &weights, GenerationConfig::default(),
-        &CancellationToken::new(), &mut sink,
+        &CpuBackend,
+        &input,
+        &weights,
+        GenerationConfig::default(),
+        &CancellationToken::new(),
+        &mut sink,
     );
     assert!(matches!(result, Err(InferenceError::OutputClosed)));
     Ok(())

@@ -61,11 +61,9 @@ impl Tensor {
             ));
         }
         let (rows, inner, columns) = (self.shape[0], self.shape[1], rhs.shape[1]);
-        let output_len = rows
-            .checked_mul(columns)
-            .ok_or_else(|| {
-                InferenceError::InvalidModel("matmul output dimensions overflow".into())
-            })?;
+        let output_len = rows.checked_mul(columns).ok_or_else(|| {
+            InferenceError::InvalidModel("matmul output dimensions overflow".into())
+        })?;
         let mut output = vec![0.0_f32; output_len];
 
         for row in 0..rows {
@@ -120,16 +118,15 @@ impl ExecutionBackend for CpuBackend {
                 ));
             }
         };
-        if input_features == 0
-            || weights.elements == 0
-            || weights.elements % input_features != 0
-        {
+        if input_features == 0 || weights.elements == 0 || weights.elements % input_features != 0 {
             return Err(InferenceError::InvalidModel(
                 "packed weight count must be a positive multiple of input features".into(),
             ));
         }
         if !weights.scale.is_finite() || weights.scale <= 0.0 {
-            return Err(InferenceError::InvalidModel("invalid packed weight scale".into()));
+            return Err(InferenceError::InvalidModel(
+                "invalid packed weight scale".into(),
+            ));
         }
         if weights.zero_point != 0 {
             return Err(InferenceError::InvalidModel(
@@ -143,11 +140,9 @@ impl ExecutionBackend for CpuBackend {
         }
 
         let output_features = weights.elements / input_features;
-        let output_len = batch
-            .checked_mul(output_features)
-            .ok_or_else(|| {
-                InferenceError::InvalidModel("linear output dimensions overflow".into())
-            })?;
+        let output_len = batch.checked_mul(output_features).ok_or_else(|| {
+            InferenceError::InvalidModel("linear output dimensions overflow".into())
+        })?;
         let mut output = vec![0.0_f32; output_len];
 
         for batch_index in 0..batch {
@@ -167,9 +162,7 @@ impl ExecutionBackend for CpuBackend {
                         i32::from(raw)
                     };
                     let activation = input.values[batch_index * input_features + input_index];
-                    sum += f64::from(quantized)
-                        * f64::from(weights.scale)
-                        * f64::from(activation);
+                    sum += f64::from(quantized) * f64::from(weights.scale) * f64::from(activation);
                 }
                 if !sum.is_finite() || sum.abs() > f64::from(f32::MAX) {
                     return Err(InferenceError::InvalidModel(

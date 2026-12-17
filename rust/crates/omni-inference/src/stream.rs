@@ -13,7 +13,12 @@ pub struct GenerationConfig {
 }
 
 impl Default for GenerationConfig {
-    fn default() -> Self { Self { max_tokens: 128, temperature: 0.0 } }
+    fn default() -> Self {
+        Self {
+            max_tokens: 128,
+            temperature: 0.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,7 +35,9 @@ pub struct CancellationToken {
 }
 
 impl CancellationToken {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
@@ -41,7 +48,11 @@ impl CancellationToken {
     }
 
     pub(crate) fn check(&self) -> Result<(), InferenceError> {
-        if self.is_cancelled() { Err(InferenceError::Cancelled) } else { Ok(()) }
+        if self.is_cancelled() {
+            Err(InferenceError::Cancelled)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -59,12 +70,16 @@ pub struct SyncChannelEventSink<'a> {
 }
 
 impl<'a> SyncChannelEventSink<'a> {
-    pub const fn new(sender: &'a SyncSender<GenerationEvent>) -> Self { Self { sender } }
+    pub const fn new(sender: &'a SyncSender<GenerationEvent>) -> Self {
+        Self { sender }
+    }
 }
 
 impl EventSink for SyncChannelEventSink<'_> {
     fn send(&mut self, event: GenerationEvent) -> Result<(), InferenceError> {
-        self.sender.send(event).map_err(|_| InferenceError::OutputClosed)
+        self.sender
+            .send(event)
+            .map_err(|_| InferenceError::OutputClosed)
     }
 }
 
@@ -137,7 +152,12 @@ impl TokenGenerator for GreedyReferenceGenerator {
 
         let mut sink = VecSink(Vec::new());
         self.generate_to_sink(
-            backend, input, weights, config, &CancellationToken::new(), &mut sink,
+            backend,
+            input,
+            weights,
+            config,
+            &CancellationToken::new(),
+            &mut sink,
         )?;
         Ok(sink.0)
     }

@@ -37,17 +37,30 @@ pub struct BoundedFileModelLoader {
 }
 
 impl BoundedFileModelLoader {
-    pub const fn new(max_bytes: u64) -> Self { Self { max_bytes } }
+    pub const fn new(max_bytes: u64) -> Self {
+        Self { max_bytes }
+    }
 
-    pub const fn max_bytes(&self) -> u64 { self.max_bytes }
+    pub const fn max_bytes(&self) -> u64 {
+        self.max_bytes
+    }
 
-    fn read_limited(&self, file: File, path: &Path, metadata_len: u64) -> Result<ModelFile, InferenceError> {
+    fn read_limited(
+        &self,
+        file: File,
+        path: &Path,
+        metadata_len: u64,
+    ) -> Result<ModelFile, InferenceError> {
         if metadata_len > self.max_bytes {
-            return Err(InferenceError::ModelTooLarge { limit: self.max_bytes, actual: metadata_len });
+            return Err(InferenceError::ModelTooLarge {
+                limit: self.max_bytes,
+                actual: metadata_len,
+            });
         }
 
-        let capacity = usize::try_from(metadata_len)
-            .map_err(|_| InferenceError::InvalidModel("model file exceeds addressable memory".into()))?;
+        let capacity = usize::try_from(metadata_len).map_err(|_| {
+            InferenceError::InvalidModel("model file exceeds addressable memory".into())
+        })?;
         let mut bytes = Vec::with_capacity(capacity);
         let read_limit = self.max_bytes.saturating_add(1);
         let mut limited: Take<File> = file.take(read_limit);
@@ -60,7 +73,10 @@ impl BoundedFileModelLoader {
             });
         }
 
-        Ok(ModelFile { path: path.to_path_buf(), bytes })
+        Ok(ModelFile {
+            path: path.to_path_buf(),
+            bytes,
+        })
     }
 }
 

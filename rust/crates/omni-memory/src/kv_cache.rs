@@ -51,7 +51,11 @@ impl KvCache {
         key: Vec<f32>,
         value: Vec<f32>,
     ) -> Result<(), KvCacheError> {
-        if key.iter().chain(value.iter()).any(|value| !value.is_finite()) {
+        if key
+            .iter()
+            .chain(value.iter())
+            .any(|value| !value.is_finite())
+        {
             return Err(KvCacheError::NonFiniteValue);
         }
 
@@ -78,7 +82,9 @@ impl KvCache {
             .entries
             .iter()
             .filter(|(entry_id, entry)| **entry_id != id && !entry.pinned)
-            .fold(0_usize, |total, (_, entry)| total.saturating_add(entry.bytes));
+            .fold(0_usize, |total, (_, entry)| {
+                total.saturating_add(entry.bytes)
+            });
 
         if reclaimable < required_reclaim {
             return Err(KvCacheError::PinnedCapacityExhausted);
@@ -135,12 +141,7 @@ impl KvCache {
         }
     }
 
-    pub fn pin(
-        &mut self,
-        sequence: u64,
-        position: u32,
-        pinned: bool,
-    ) -> Result<(), KvCacheError> {
+    pub fn pin(&mut self, sequence: u64, position: u32, pinned: bool) -> Result<(), KvCacheError> {
         let entry = self
             .entries
             .get_mut(&(sequence, position))
@@ -187,8 +188,14 @@ pub enum KvCacheError {
 impl std::fmt::Display for KvCacheError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::EntryTooLarge { requested, capacity } => {
-                write!(f, "KV entry is {requested} bytes; cache capacity is {capacity}")
+            Self::EntryTooLarge {
+                requested,
+                capacity,
+            } => {
+                write!(
+                    f,
+                    "KV entry is {requested} bytes; cache capacity is {capacity}"
+                )
             }
             Self::PinnedCapacityExhausted => write!(f, "KV cache is full of pinned entries"),
             Self::MissingEntry => write!(f, "KV cache entry does not exist"),

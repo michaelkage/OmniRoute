@@ -65,11 +65,7 @@ impl FileModelReader {
 
     /// Reads exactly one validated byte range. No read can exceed the
     /// configured per-call memory budget.
-    pub fn read_range(
-        &mut self,
-        offset: u64,
-        length: usize,
-    ) -> Result<Vec<u8>, InferenceError> {
+    pub fn read_range(&mut self, offset: u64, length: usize) -> Result<Vec<u8>, InferenceError> {
         if length > self.max_read_bytes {
             return Err(InferenceError::InvalidModel(format!(
                 "requested range of {length} bytes exceeds read limit {}",
@@ -106,11 +102,7 @@ impl FileModelReader {
                 "tensor descriptor name must not be empty".into(),
             ));
         }
-        self.read_f32_tensor(
-            descriptor.offset,
-            descriptor.shape.clone(),
-            chunk_bytes,
-        )
+        self.read_f32_tensor(descriptor.offset, descriptor.shape.clone(), chunk_bytes)
     }
 
     /// Loads a row-major little-endian f32 tensor from a model file. Reads are
@@ -134,10 +126,9 @@ impl FileModelReader {
         let total_bytes = elements
             .checked_mul(4)
             .ok_or_else(|| InferenceError::InvalidModel("tensor byte length overflow".into()))?;
-        let total_u64 = u64::try_from(total_bytes)
-            .map_err(|_| {
-                InferenceError::InvalidModel("tensor byte length is not addressable".into())
-            })?;
+        let total_u64 = u64::try_from(total_bytes).map_err(|_| {
+            InferenceError::InvalidModel("tensor byte length is not addressable".into())
+        })?;
         let end = offset
             .checked_add(total_u64)
             .ok_or_else(|| InferenceError::InvalidModel("tensor file range overflow".into()))?;
@@ -157,11 +148,9 @@ impl FileModelReader {
         let mut consumed = 0_usize;
         while consumed < total_bytes {
             let take = (total_bytes - consumed).min(bounded_chunk);
-            let start = offset
-                .checked_add(consumed as u64)
-                .ok_or_else(|| {
-                    InferenceError::InvalidModel("tensor chunk offset overflow".into())
-                })?;
+            let start = offset.checked_add(consumed as u64).ok_or_else(|| {
+                InferenceError::InvalidModel("tensor chunk offset overflow".into())
+            })?;
             let bytes = self.read_range(start, take)?;
             for chunk in bytes.chunks_exact(4) {
                 values.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));

@@ -6,9 +6,7 @@ fn kv_cache_evicts_lru_token() {
     assert!(cache.insert(1, 0, vec![1.0], vec![1.0]).is_ok());
     assert!(cache.insert(1, 1, vec![2.0], vec![2.0]).is_ok());
     assert!(cache.get(1, 0).is_some());
-    assert!(cache
-        .insert(2, 0, vec![3.0, 3.0], vec![3.0, 3.0])
-        .is_ok());
+    assert!(cache.insert(2, 0, vec![3.0, 3.0], vec![3.0, 3.0]).is_ok());
     assert!(cache.get(1, 1).is_none());
     assert!(cache.get(1, 0).is_some());
     assert_eq!(cache.metrics().evictions, 1);

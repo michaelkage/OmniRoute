@@ -43,8 +43,8 @@ fn worker_answers_ping_and_capabilities() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
-fn worker_rejects_generation_without_a_real_model_decoder()
--> Result<(), Box<dyn std::error::Error>> {
+fn worker_rejects_generation_without_a_real_model_decoder() -> Result<(), Box<dyn std::error::Error>>
+{
     let mut child = spawn_worker()?;
     child
         .stdin
@@ -70,8 +70,8 @@ fn worker_rejects_generation_without_a_real_model_decoder()
 }
 
 #[test]
-fn worker_rejects_oversized_frames_without_buffering_the_whole_input()
--> Result<(), Box<dyn std::error::Error>> {
+fn worker_rejects_oversized_frames_without_buffering_the_whole_input(
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut child = spawn_worker()?;
     let mut frame = vec![b'x'; 1024 * 1024 + 1];
     frame.push(b'\n');

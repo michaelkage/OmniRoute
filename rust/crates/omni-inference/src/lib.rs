@@ -2,14 +2,19 @@
 
 mod autoregressive;
 mod backend;
+pub mod metrics;
 mod model;
 mod model_reader;
-pub mod metrics;
 mod stream;
 
 pub use autoregressive::{AutoregressiveGreedyGenerator, TokenDecoder};
-pub use backend::{BackendCapabilities, BackendKind, CpuBackend, DeviceRequest, ExecutionBackend, Tensor};
-pub use model::{BoundedFileModelLoader, FileModelLoader, ModelFile, ModelLoader, Tokenizer, DEFAULT_MAX_MODEL_BYTES};
+pub use backend::{
+    BackendCapabilities, BackendKind, CpuBackend, DeviceRequest, ExecutionBackend, Tensor,
+};
+pub use model::{
+    BoundedFileModelLoader, FileModelLoader, ModelFile, ModelLoader, Tokenizer,
+    DEFAULT_MAX_MODEL_BYTES,
+};
 pub use model_reader::{FileModelReader, TensorDescriptor};
 pub use stream::{
     CancellationToken, EventSink, GenerationConfig, GenerationEvent, GreedyReferenceGenerator,
@@ -35,11 +40,15 @@ impl Display for InferenceError {
         match self {
             Self::Io(err) => write!(f, "model I/O error: {err}"),
             Self::InvalidModel(message) => write!(f, "invalid model: {message}"),
-            Self::ModelTooLarge { limit, actual } =>
-                write!(f, "model file is too large: limit {limit} bytes, got at least {actual} bytes"),
+            Self::ModelTooLarge { limit, actual } => write!(
+                f,
+                "model file is too large: limit {limit} bytes, got at least {actual} bytes"
+            ),
             Self::BackendUnavailable(message) => write!(f, "backend unavailable: {message}"),
-            Self::ShapeMismatch { expected, actual } =>
-                write!(f, "tensor shape mismatch: expected {expected}, got {actual}"),
+            Self::ShapeMismatch { expected, actual } => write!(
+                f,
+                "tensor shape mismatch: expected {expected}, got {actual}"
+            ),
             Self::Cancelled => write!(f, "generation cancelled"),
             Self::OutputClosed => write!(f, "generation output receiver closed"),
         }
@@ -48,10 +57,15 @@ impl Display for InferenceError {
 
 impl Error for InferenceError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self { Self::Io(err) => Some(err), _ => None }
+        match self {
+            Self::Io(err) => Some(err),
+            _ => None,
+        }
     }
 }
 
 impl From<std::io::Error> for InferenceError {
-    fn from(value: std::io::Error) -> Self { Self::Io(value) }
+    fn from(value: std::io::Error) -> Self {
+        Self::Io(value)
+    }
 }

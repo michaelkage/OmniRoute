@@ -5,7 +5,9 @@ fn manager() -> Result<TieredMemory, Box<dyn std::error::Error>> {
     let path = std::env::temp_dir().join(format!(
         "omni-memory-test-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
     ));
     Ok(TieredMemory::new(MemoryConfig {
         hot_capacity_bytes: 4,
@@ -40,7 +42,8 @@ fn pinned_blocks_are_not_evicted() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn duplicate_insert_is_rejected_without_destroying_existing_block() -> Result<(), Box<dyn std::error::Error>> {
+fn duplicate_insert_is_rejected_without_destroying_existing_block(
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut memory = manager()?;
     memory.insert(7, vec![7; 4], MemoryTier::Hot)?;
     assert!(memory.insert(7, vec![9; 4], MemoryTier::Hot).is_err());
@@ -53,7 +56,9 @@ fn removing_disk_backed_block_cleans_up_its_file() -> Result<(), Box<dyn std::er
     let directory = std::env::temp_dir().join(format!(
         "omni-memory-remove-test-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
     ));
     let mut memory = TieredMemory::new(MemoryConfig {
         hot_capacity_bytes: 4,

@@ -1,6 +1,4 @@
-use omni_gateway::{
-    MicroBatcher, ModelTarget, PrefixCache, RouteRequirements, SemanticRouter,
-};
+use omni_gateway::{MicroBatcher, ModelTarget, PrefixCache, RouteRequirements, SemanticRouter};
 use std::time::Duration;
 
 fn target(id: &str, tags: &[&str]) -> ModelTarget {
@@ -62,8 +60,13 @@ fn successful_result_resets_consecutive_failure_count() {
     router.report_result("recovering", Duration::from_millis(10), true);
     router.report_result("recovering", Duration::from_millis(20), false);
     router.report_result("recovering", Duration::from_millis(20), false);
-    let state = router.snapshot().into_iter().find(|state| state.target.id == "recovering");
-    let Some(state) = state else { panic!("registered target missing"); };
+    let state = router
+        .snapshot()
+        .into_iter()
+        .find(|state| state.target.id == "recovering");
+    let Some(state) = state else {
+        panic!("registered target missing");
+    };
     assert_eq!(state.health, omni_gateway::Health::Degraded);
     assert_eq!(state.failures, 2);
 }

@@ -13,8 +13,8 @@ fn temp_model_path() -> PathBuf {
 }
 
 #[test]
-fn bounded_file_tensor_loading_feeds_cpu_matrix_execution()
--> Result<(), Box<dyn std::error::Error>> {
+fn bounded_file_tensor_loading_feeds_cpu_matrix_execution() -> Result<(), Box<dyn std::error::Error>>
+{
     let path = temp_model_path();
     let mut bytes = Vec::new();
     // Row-major 2x2 identity weight matrix followed by a 2x2 input matrix.
