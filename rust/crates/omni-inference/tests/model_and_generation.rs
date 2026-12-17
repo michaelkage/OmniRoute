@@ -1,8 +1,7 @@
 use omni_inference::{
-    BoundedFileModelLoader, CancellationToken, CpuBackend, EventSink, FileModelLoader,
-    ExecutionBackend, GenerationConfig, GenerationEvent, GreedyReferenceGenerator, InferenceError,
-    ModelLoader,
-    SyncChannelEventSink, Tensor, TokenGenerator,
+    BoundedFileModelLoader, CancellationToken, CpuBackend, EventSink, ExecutionBackend,
+    FileModelLoader, GenerationConfig, GenerationEvent, GreedyReferenceGenerator, InferenceError,
+    ModelLoader, SyncChannelEventSink, Tensor, TokenGenerator,
 };
 use omni_quant::quantize_i4;
 use std::path::PathBuf;
