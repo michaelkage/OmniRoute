@@ -69,10 +69,12 @@ fn autoregressive_greedy_decodes_multiple_tokens_and_stops_at_eos(
             GenerationEvent::Finished,
         ]
     );
-    assert_eq!(
-        decoder.contexts.lock()?.clone(),
-        vec![vec![7], vec![7, 1], vec![7, 1, 0]]
-    );
+    let observed_contexts = decoder
+        .contexts
+        .lock()
+        .map_err(|_| std::io::Error::other("test context lock poisoned"))?
+        .clone();
+    assert_eq!(observed_contexts, vec![vec![7], vec![7, 1], vec![7, 1, 0]]);
     Ok(())
 }
 
@@ -122,10 +124,12 @@ fn autoregressive_greedy_bounds_context_by_evicting_oldest_tokens(
         &CancellationToken::new(),
         &mut sink,
     )?;
-    assert_eq!(
-        *decoder.contexts.lock()?,
-        vec![vec![4, 5, 6], vec![5, 6, 1]]
-    );
+    let observed_contexts = decoder
+        .contexts
+        .lock()
+        .map_err(|_| std::io::Error::other("test context lock poisoned"))?
+        .clone();
+    assert_eq!(observed_contexts, vec![vec![4, 5, 6], vec![5, 6, 1]]);
     Ok(())
 }
 
