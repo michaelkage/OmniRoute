@@ -220,9 +220,10 @@ async function reclaim(id) {
 async function main() {
   if (process.env.OMNIROUTE_E2E_RECLAIM_ID) return reclaim(process.env.OMNIROUTE_E2E_RECLAIM_ID);
   if (process.argv[2] === "--reclaim") return reclaim(process.argv[3]);
-  const cors = await request("/v1/admin/cors", { method: "POST" });
-  assert(cors.response.ok && cors.body.ok === true, `Bucket CORS provisioning failed: HTTP ${cors.response.status} ${cors.body.error || ""}`);
-  process.stdout.write(JSON.stringify({ bucketCors: "verified", origin: PORTAL_ORIGIN }) + "\n");
+  // Bucket CORS is configured separately by configure-cors.mjs and read back
+  // before this browser test. The real browser PUT below verifies both the
+  // Function API CORS and private Object Storage CORS from the exact Pages origin.
+  process.stdout.write(JSON.stringify({ bucketCors: "preconfigured", browserCorsVerification: "starting", origin: PORTAL_ORIGIN }) + "\n");
   const sqlite = await createRealSqlite();
   const sqliteResult = await uploadViaBrowser("omniroute-e2e.sqlite", sqlite);
   assert(sqliteResult.state === "ready", "Browser SQLite upload did not finalize.");
@@ -239,6 +240,7 @@ async function main() {
   }));
   const jsonResult = await uploadViaBrowser("omniroute-e2e.json", json);
   assert(jsonResult.state === "ready", "Browser JSON upload did not finalize.");
+  process.stdout.write(JSON.stringify({ browserCors: "passed", origin: PORTAL_ORIGIN }) + "\n");
 
   const tampered = Buffer.from(sqlite);
   tampered[tampered.length - 1] ^= 0x01;
