@@ -1,0 +1,16 @@
+[package]
+name = "omni-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+tracing = []
+
+[dependencies]
+omni-inference = { path = "../omni-inference" }
+
+[lints]
+workspace = true

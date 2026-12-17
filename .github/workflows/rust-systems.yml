@@ -3,9 +3,17 @@ name: Rust systems layer
 on:
   push:
     branches: [release/v3.8.52, feat/rust-local-inference-stack]
-    paths: ["rust/**", ".github/workflows/rust-systems.yml"]
+    paths:
+      - "rust/**"
+      - "src/lib/local-runtime/**"
+      - "tests/unit/local-runtime/**"
+      - ".github/workflows/rust-systems.yml"
   pull_request:
-    paths: ["rust/**", ".github/workflows/rust-systems.yml"]
+    paths:
+      - "rust/**"
+      - "src/lib/local-runtime/**"
+      - "tests/unit/local-runtime/**"
+      - ".github/workflows/rust-systems.yml"
   workflow_dispatch:
 
 permissions:
@@ -14,20 +22,31 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: rust
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
       - name: Format workspace
-        run: cargo fmt --all
+        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Test
-        run: cargo test --workspace --all-features
+        run: cargo test --manifest-path rust/Cargo.toml --workspace --all-features
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --all-features -- -D warnings
       - name: Minimal binary build
-        run: cargo build -p omni-local --release --no-default-features
+        run: cargo build --manifest-path rust/Cargo.toml -p omni-local --release --no-default-features
+
+  node-transport:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Test Node-to-Rust transport and process lifecycle
+        run: npx --yes tsx@4.23.13 --test tests/unit/local-runtime/*.test.ts
