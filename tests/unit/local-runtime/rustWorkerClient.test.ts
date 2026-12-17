@@ -123,10 +123,10 @@ test("kills a worker after a request timeout instead of reusing uncertain state"
     await assert.rejects(
       client.request("cancel", { target_id: "slow-generation" }, 100),
       (error: unknown) => error instanceof RustWorkerError && error.code === "worker_timeout",
+    );
     await assert.rejects(
       client.request("cancel", { target_id: "must-not-run" }),
       (error: unknown) => error instanceof RustWorkerError && error.code === "worker_not_ready",
-    );
     );
   } finally {
     client.stop();
