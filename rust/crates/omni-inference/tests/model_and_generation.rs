@@ -1,6 +1,7 @@
 use omni_inference::{
     BoundedFileModelLoader, CancellationToken, CpuBackend, EventSink, FileModelLoader,
-    GenerationConfig, GenerationEvent, GreedyReferenceGenerator, InferenceError, ModelLoader,
+    ExecutionBackend, GenerationConfig, GenerationEvent, GreedyReferenceGenerator, InferenceError,
+    ModelLoader,
     SyncChannelEventSink, Tensor, TokenGenerator,
 };
 use omni_quant::quantize_i4;
