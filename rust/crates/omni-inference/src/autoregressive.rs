@@ -17,6 +17,9 @@ pub struct AutoregressiveGreedyGenerator;
 impl AutoregressiveGreedyGenerator {
     /// Runs generation while collecting first-token latency, token throughput,
     /// process RSS and cooperative-cancellation outcome.
+    // These arguments are independent runtime resources/configuration; grouping
+    // them would obscure the low-level decoder/sink/cancellation contract.
+    #[allow(clippy::too_many_arguments)]
     pub fn generate_to_sink_with_metrics(
         &self,
         decoder: &dyn TokenDecoder,
@@ -63,6 +66,9 @@ impl AutoregressiveGreedyGenerator {
         result
     }
 
+    // Keep the low-level execution contract explicit rather than hiding mutable
+    // runtime resources in a builder with implicit defaults.
+    #[allow(clippy::too_many_arguments)]
     pub fn generate_to_sink(
         &self,
         decoder: &dyn TokenDecoder,
