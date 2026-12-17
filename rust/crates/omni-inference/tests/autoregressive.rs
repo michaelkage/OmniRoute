@@ -70,7 +70,7 @@ fn autoregressive_greedy_decodes_multiple_tokens_and_stops_at_eos(
         ]
     );
     assert_eq!(
-        *decoder.contexts.lock()?,
+        decoder.contexts.lock()?.clone(),
         vec![vec![7], vec![7, 1], vec![7, 1, 0]]
     );
     Ok(())
