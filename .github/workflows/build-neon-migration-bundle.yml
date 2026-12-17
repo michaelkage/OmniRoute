@@ -84,7 +84,8 @@ jobs:
               --header "Accept: application/json" \
               --header "Cache-Control: no-cache" "${function_url}?deployment_check=${attempt}")"
             status="$(printf '%s' "${response}" | jq -r --arg id "${deployment_id}" --arg started "${deployment_started_at}" '
-              .current_deployment as $current
+              (.function // .data // .) as $function
+              | $function.current_deployment as $current
               | if $current == null then "not-current"
                 elif (($current.id | tostring) == $id) then ($current.status // "unknown")
                 elif (($current.created_at // "") >= $started) then ($current.status // "unknown")
@@ -100,8 +101,8 @@ jobs:
               echo "::error::Neon Function deployment ${deployment_id} failed."
               exit 1
             fi
-            if [ "${status}" = "not-current" ] && [ "${attempt}" -eq 1 ]; then
-              echo "Function status response: $(printf '%s' "${response}" | jq -c '{id, current_deployment, active_deployment}')"
+            if [ "${attempt}" -eq 1 ]; then
+              echo "Neon function status response: $(printf '%s' "${response}" | jq -c '.')"
             fi
             if [ $((attempt % 12)) -eq 0 ]; then
               echo "Waiting for Neon deployment ${deployment_id}; status=${status} attempt=${attempt}/120."
