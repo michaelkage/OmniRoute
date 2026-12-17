@@ -22,9 +22,6 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: rust
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,8 +30,10 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> rust/target
       - name: Format workspace
-        run: cargo fmt --all
+        run: cargo fmt --manifest-path rust/Cargo.toml --all
       - name: Commit canonical formatting on the feature branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/feat/rust-local-inference-stack'
         working-directory: .
@@ -47,13 +46,13 @@ jobs:
             git push origin HEAD:feat/rust-local-inference-stack
           fi
       - name: Verify formatting
-        run: cargo fmt --all -- --check
+        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Test
-        run: cargo test --workspace --all-features
+        run: cargo test --manifest-path rust/Cargo.toml --workspace --all-features
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --all-features -- -D warnings
       - name: Minimal binary build
-        run: cargo build -p omni-local --release --no-default-features
+        run: cargo build --manifest-path rust/Cargo.toml -p omni-local --release --no-default-features
 
   node-transport:
     runs-on: ubuntu-latest
