@@ -60,11 +60,7 @@ fn worker() -> io::Result<()> {
     let stdin = io::stdin();
     let mut input = stdin.lock();
     let mut stdout = io::stdout().lock();
-    loop {
-        let (line, oversized) = match read_bounded_line(&mut input)? {
-            Some(frame) => frame,
-            None => break,
-        };
+    while let Some((line, oversized)) = read_bounded_line(&mut input)? {
         if oversized {
             write_frame(
                 &mut stdout,
