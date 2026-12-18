@@ -47,8 +47,8 @@ test("API-only build stubs UI entries but preserves HTTP handlers and metadata r
 
   const stubbed = stubDashboardPages(root, { log() {}, warn() {}, error() {} });
   assert.ok(stubbed.length >= 3);
-  assert.match(fs.readFileSync(path.join(app, "layout.tsx"), "utf8"), new RegExp(BACKEND_ONLY_STUB_MARKER));
-  assert.match(fs.readFileSync(path.join(dashboard, "page.tsx"), "utf8"), new RegExp(BACKEND_ONLY_STUB_MARKER));
+  assert.ok(fs.readFileSync(path.join(app, "layout.tsx"), "utf8").includes(BACKEND_ONLY_STUB_MARKER));
+  assert.ok(fs.readFileSync(path.join(dashboard, "page.tsx"), "utf8").includes(BACKEND_ONLY_STUB_MARKER));
   assert.doesNotMatch(fs.readFileSync(path.join(api, "route.ts"), "utf8"), /^\s*["']use server["'];/);
   assert.match(fs.readFileSync(path.join(api, "route.ts"), "utf8"), /export async function GET/);
   assert.equal(fs.readFileSync(path.join(app, "robots.ts"), "utf8"), originalRobots);
