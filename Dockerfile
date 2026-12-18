@@ -230,6 +230,12 @@ ENV NODE_OPTIONS="--max-old-space-size=${OMNIROUTE_BUILD_MEMORY_MB}"
 ARG OMNIROUTE_BUILD_WORKERS=2
 ENV CIRCLE_NODE_TOTAL=${OMNIROUTE_BUILD_WORKERS}
 
+# API-only image profile: omit the Next.js dashboard UI from the standalone build.
+# Pair with runtime OMNIROUTE_HEADLESS=1 so dashboard URLs return an explicit 404.
+# Default remains the full upstream-compatible image.
+ARG OMNIROUTE_BUILD_BACKEND_ONLY=0
+ENV OMNIROUTE_BUILD_BACKEND_ONLY=${OMNIROUTE_BUILD_BACKEND_ONLY}
+
 COPY . ./
 RUN --mount=type=cache,id=s/00315a36-acc8-4112-9857-2ddb9c6f5bcd-next-cache,target=/app/.build/next/cache \
   mkdir -p /app/data \
