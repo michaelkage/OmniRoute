@@ -319,7 +319,9 @@
     "check:free-catalog-evidence": "node scripts/check/check-free-catalog-evidence.mjs",
     "neon:ensure": "node scripts/neon/persistence.mjs ensure",
     "neon:snapshot": "node scripts/neon/persistence.mjs snapshot",
-    "neon:restore": "node scripts/neon/persistence.mjs restore"
+    "neon:restore": "node scripts/neon/persistence.mjs restore",
+    "build:api-only": "cross-env OMNIROUTE_BUILD_BACKEND_ONLY=1 node scripts/build/build-next-isolated.mjs",
+    "start:headless": "cross-env OMNIROUTE_HEADLESS=1 node scripts/dev/run-next.mjs start"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "1.4.0",

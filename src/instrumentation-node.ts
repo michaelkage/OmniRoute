@@ -9,7 +9,6 @@
 import { markServerReady, markServerStarting } from "@/lib/serverLifecycle";
 import { normalizeBootError } from "@/lib/instrumentationBootError";
 import { isHeadless, skipInHeadless } from "@/lib/system/headless";
-import { isHeadless, skipInHeadless } from "@/lib/system/headless";
 import {
   isNeonPersistenceEnabled,
   restoreNeonPersistenceIfNeeded,
