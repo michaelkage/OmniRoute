@@ -19,9 +19,10 @@ fn quantized_dot_benchmarks(c: &mut Criterion) {
             Err(error) => panic!("benchmark fixture dequantization failed: {error}"),
         };
         let dense_reference = || {
-            unpacked
-                .iter()
-                .zip(activations.iter())
+            let lhs = black_box(&unpacked);
+            let rhs = black_box(&activations);
+            lhs.iter()
+                .zip(rhs.iter())
                 .map(|(weight, activation)| weight * activation)
                 .sum::<f32>()
         };
