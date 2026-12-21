@@ -10,8 +10,14 @@ fn quantized_dot_benchmarks(c: &mut Criterion) {
         let activations: Vec<f32> = (0..elements)
             .map(|index| ((index % 17) as f32 - 8.0) / 8.0)
             .collect();
-        let packed = quantize_i4(&weights).expect("benchmark fixture must quantize");
-        let unpacked = dequantize_i4(&packed).expect("benchmark fixture must dequantize");
+        let packed = match quantize_i4(&weights) {
+            Ok(packed) => packed,
+            Err(error) => panic!("benchmark fixture quantization failed: {error}"),
+        };
+        let unpacked = match dequantize_i4(&packed) {
+            Ok(unpacked) => unpacked,
+            Err(error) => panic!("benchmark fixture dequantization failed: {error}"),
+        };
         let dense_reference = || {
             unpacked
                 .iter()
