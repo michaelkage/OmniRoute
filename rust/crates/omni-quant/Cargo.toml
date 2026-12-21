@@ -8,5 +8,12 @@ rust-version.workspace = true
 [lib]
 path = "src/lib.rs"
 
+[dev-dependencies]
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "quantized_kernels"
+harness = false
+
 [lints]
 workspace = true
