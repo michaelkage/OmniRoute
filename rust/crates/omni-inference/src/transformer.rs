@@ -1,5 +1,5 @@
 use crate::model_format::{LoadedModel, ModelConfig};
-use crate::{InferenceError, TokenDecoder};
+use crate::{ExecutionBackend, InferenceError, TokenDecoder};
 use omni_memory::KvCache;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -27,6 +27,7 @@ pub struct TransformerDecoder {
     final_norm: Vec<f32>,
     output: Vec<f32>,
     kv: Mutex<KvCache>,
+    backend: Box<dyn ExecutionBackend>,
 }
 
 impl std::fmt::Debug for TransformerDecoder {
@@ -36,7 +37,15 @@ impl std::fmt::Debug for TransformerDecoder {
 }
 
 impl TransformerDecoder {
-    pub fn from_model(mut model: LoadedModel, kv_cache_bytes: usize) -> Result<Self, InferenceError> {
+    pub fn from_model(model: LoadedModel, kv_cache_bytes: usize) -> Result<Self, InferenceError> {
+        Self::from_model_with_backend(model, kv_cache_bytes, Box::new(crate::CpuBackend))
+    }
+
+    pub fn from_model_with_backend(
+        mut model: LoadedModel,
+        kv_cache_bytes: usize,
+        backend: Box<dyn ExecutionBackend>,
+    ) -> Result<Self, InferenceError> {
         let config = model.config;
         let h = config.hidden_size;
         let i = config.intermediate_size;
@@ -81,10 +90,15 @@ impl TransformerDecoder {
             final_norm,
             output,
             kv: Mutex::new(KvCache::new(cache_bytes)),
+            backend,
         })
     }
 
     pub fn config(&self) -> &ModelConfig { &self.config }
+
+    fn project(&self, weights: &[f32], outputs: usize, inputs: usize, vector: &[f32]) -> Result<Vec<f32>, InferenceError> {
+        self.backend.linear_f32(vector, weights, outputs, inputs)
+    }
 
     fn forward_context(&self, context: &[u32]) -> Result<Vec<f32>, InferenceError> {
         if context.is_empty() || context.len() > self.config.max_sequence_length {
@@ -117,9 +131,9 @@ impl TransformerDecoder {
                 cache.remove_sequence(layer_sequence);
                 for (position, state) in states.iter().enumerate() {
                     let normalized = rms_norm(state, &layer.attention_norm)?;
-                    let mut q = linear(&layer.wq, h, h, &normalized)?;
-                    let mut k = linear(&layer.wk, h, h, &normalized)?;
-                    let v = linear(&layer.wv, h, h, &normalized)?;
+                    let mut q = self.project(&layer.wq, h, h, &normalized)?;
+                    let mut k = self.project(&layer.wk, h, h, &normalized)?;
+                    let v = self.project(&layer.wv, h, h, &normalized)?;
                     apply_rope(&mut q, position, heads, head_dim, self.config.rope_theta);
                     apply_rope(&mut k, position, heads, head_dim, self.config.rope_theta);
                     let position_u32 = u32::try_from(position).map_err(|_| InferenceError::InvalidModel("position exceeds u32".into()))?;
@@ -157,18 +171,18 @@ impl TransformerDecoder {
                     }
                 }
                 drop(cache);
-                let attention_output = linear(&layer.wo, h, h, &attended)?;
+                let attention_output = self.project(&layer.wo, h, h, &attended)?;
                 let mut residual = states[position].clone();
                 add_in_place(&mut residual, &attention_output)?;
                 let normalized = rms_norm(&residual, &layer.ffn_norm)?;
-                let gate = linear(&layer.w1, self.config.intermediate_size, h, &normalized)?;
-                let up = linear(&layer.w3, self.config.intermediate_size, h, &normalized)?;
+                let gate = self.project(&layer.w1, self.config.intermediate_size, h, &normalized)?;
+                let up = self.project(&layer.w3, self.config.intermediate_size, h, &normalized)?;
                 let mut gated = Vec::with_capacity(self.config.intermediate_size);
                 for (gate_value, up_value) in gate.iter().zip(up.iter()) {
                     let silu = *gate_value / (1.0 + (-*gate_value).exp());
                     gated.push(silu * up_value);
                 }
-                let down = linear(&layer.w2, h, self.config.intermediate_size, &gated)?;
+                let down = self.project(&layer.w2, h, self.config.intermediate_size, &gated)?;
                 add_in_place(&mut residual, &down)?;
                 next_states.push(residual);
             }
@@ -179,7 +193,7 @@ impl TransformerDecoder {
 
         let mut last = states.pop().ok_or_else(|| InferenceError::InvalidModel("decoder produced no states".into()))?;
         last = rms_norm(&last, &self.final_norm)?;
-        linear(&self.output, self.config.vocab_size, h, &last)
+        self.project(&self.output, self.config.vocab_size, h, &last)
     }
 }
 
@@ -200,21 +214,6 @@ fn validate_tensor(tensors: &BTreeMap<String, Vec<f32>>, name: &str, expected: u
 fn take_tensor(tensors: &mut BTreeMap<String, Vec<f32>>, name: &str, expected: usize) -> Result<Vec<f32>, InferenceError> {
     validate_tensor(tensors, name, expected)?;
     tensors.remove(name).ok_or_else(|| InferenceError::InvalidModel(format!("missing tensor {name}")))
-}
-
-fn linear(weights: &[f32], outputs: usize, inputs: usize, vector: &[f32]) -> Result<Vec<f32>, InferenceError> {
-    if vector.len() != inputs || weights.len() != outputs.checked_mul(inputs).unwrap_or(usize::MAX) {
-        return Err(InferenceError::InvalidModel("linear projection shape mismatch".into()));
-    }
-    let mut result = vec![0.0_f32; outputs];
-    for row in 0..outputs {
-        let weights_row = &weights[row * inputs..(row + 1) * inputs];
-        result[row] = dot(weights_row, vector);
-        if !result[row].is_finite() {
-            return Err(InferenceError::InvalidModel("linear projection overflow".into()));
-        }
-    }
-    Ok(result)
 }
 
 fn dot(lhs: &[f32], rhs: &[f32]) -> f32 {
