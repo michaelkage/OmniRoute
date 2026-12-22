@@ -32,21 +32,23 @@ fn binary_fixture(no_eos: bool) -> Result<TempModel, Box<dyn std::error::Error>>
         }
         descriptors.insert(name.clone(), json!({ "shape": [values.len()], "offset": offset }));
     }
-    let manifest = serde_json::to_vec(&json!({
-        "format": "OMNI-TENSOR-1",
-        "config": config,
-        "tensors": descriptors
-    }))?;
-    let length = u32::try_from(manifest.len())?;
+    let config_text = serde_json::to_string(&config)?;
+    let mut header_value = json!({ "__metadata__": { "omni.config": config_text } });
+    let header_object = header_value.as_object_mut().ok_or("header root must be an object")?;
+    for (name, descriptor) in descriptors {
+        header_object.insert(name, descriptor);
+    }
+    let mut header = serde_json::to_vec(&header_value)?;
+    while header.len() % 8 != 0 { header.push(b' '); }
+    let header_len = u64::try_from(header.len())?;
     let path = std::env::temp_dir().join(format!(
-        "omni-worker-fixture-{}-{}.omni",
+        "omni-worker-fixture-{}-{}.safetensors",
         std::process::id(),
         NEXT_FILE.fetch_add(1, Ordering::Relaxed)
     ));
     let mut file = fs::File::create(&path)?;
-    file.write_all(b"OMNIMDL1")?;
-    file.write_all(&length.to_le_bytes())?;
-    file.write_all(&manifest)?;
+    file.write_all(&header_len.to_le_bytes())?;
+    file.write_all(&header)?;
     file.write_all(&payload)?;
     file.sync_all()?;
     Ok(TempModel(path))
