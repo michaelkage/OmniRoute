@@ -260,17 +260,17 @@ fn worker() -> io::Result<()> {
                         }))?;
                     }
                     "generate" => {
-                        if active.len() >= MAX_ACTIVE_GENERATIONS {
-                            write_frame(&mut output, json!({
-                                "v": 1, "id": id, "type": "error", "ok": false,
-                                "error": { "code": "worker_busy", "message": "the worker already has an active generation" }
-                            }))?;
-                            continue;
-                        }
                         if active.contains_key(&id) {
                             write_frame(&mut output, json!({
                                 "v": 1, "id": id, "type": "error", "ok": false,
                                 "error": { "code": "duplicate_request_id", "message": "request ID is already active" }
+                            }))?;
+                            continue;
+                        }
+                        if active.len() >= MAX_ACTIVE_GENERATIONS {
+                            write_frame(&mut output, json!({
+                                "v": 1, "id": id, "type": "error", "ok": false,
+                                "error": { "code": "worker_busy", "message": "the worker already has an active generation" }
                             }))?;
                             continue;
                         }
