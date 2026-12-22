@@ -42,6 +42,7 @@ pub struct LoadedModel {
     pub config: ModelConfig,
     /// Host-endian f32 tensors decoded individually through bounded range reads.
     pub tensors: BTreeMap<String, Vec<f32>>,
+    pub tensor_shapes: BTreeMap<String, Vec<usize>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -147,13 +148,15 @@ pub fn load_safetensors_model(path: &Path, limits: ModelLoadLimits) -> Result<Lo
     }
 
     let mut tensors = BTreeMap::new();
+    let mut tensor_shapes = BTreeMap::new();
     for (name, descriptor) in descriptors {
         let start = data_start.checked_add(descriptor.data_offsets[0])
             .ok_or_else(|| InferenceError::InvalidModel(format!("tensor {name} absolute offset overflow")))?;
         let values = read_tensor_f32(&mut reader, start, &descriptor)?;
+        tensor_shapes.insert(name.clone(), descriptor.shape);
         tensors.insert(name, values);
     }
-    Ok(LoadedModel { config, tensors })
+    Ok(LoadedModel { config, tensors, tensor_shapes })
 }
 
 /// Compatibility name retained for the local runtime while the on-disk format
