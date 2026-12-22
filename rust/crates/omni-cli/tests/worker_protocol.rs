@@ -145,7 +145,7 @@ fn worker_cancel_operation_signals_active_generation() -> Result<(), Box<dyn std
 
 #[test]
 fn worker_rejects_oversized_frames_without_buffering_the_whole_input() -> Result<(), Box<dyn std::error::Error>> {
-    let mut child = spawn_worker()?;
+    let mut child = spawn_worker(None)?;
     let mut frame = vec![b'x'; 1024 * 1024 + 1];
     frame.push(b'\n');
     child.stdin.as_mut().ok_or("worker stdin unavailable")?.write_all(&frame)?;
