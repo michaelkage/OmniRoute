@@ -34,7 +34,7 @@ interface PendingRequest {
   resolve: (response: RustWorkerResponse) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
-  onEvent?: (event: RustWorkerResponse) => void;
+  onEvent?: (event: Extract<RustWorkerResponse, { type: "token" }>) => void;
 }
 
 const DEFAULT_TIMEOUT_MS = 5_000;
@@ -250,7 +250,7 @@ export class RustWorkerClient {
     request: { op: RustWorkerOperation; [key: string]: unknown },
     timeoutMs: number,
     duringStartup = false,
-    onEvent?: (event: RustWorkerResponse) => void,
+    onEvent?: (event: Extract<RustWorkerResponse, { type: "token" }>) => void,
     requestId?: string,
   ): Promise<RustWorkerResponse> {
     const child = this.child;
