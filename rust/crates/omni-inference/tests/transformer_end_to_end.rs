@@ -63,9 +63,10 @@ fn tiny_model_loads_dispatches_tokenizes_and_generates() -> Result<(), Box<dyn s
     let fresh_second = decoder.next_token_logits_for(43, &[65, 0])?;
     assert_eq!(cached_first, logits);
     assert_eq!(cached_second.len(), fresh_second.len());
-    assert!(cached_second.iter().zip(fresh_second.iter()).all(|(left, right)| {
-        (left - right).abs() < 1.0e-6
-    }));
+    assert!(cached_second
+        .iter()
+        .zip(fresh_second.iter())
+        .all(|(left, right)| { (left - right).abs() < 1.0e-6 }));
     decoder.end_sequence(42);
     decoder.end_sequence(43);
     assert_eq!(
