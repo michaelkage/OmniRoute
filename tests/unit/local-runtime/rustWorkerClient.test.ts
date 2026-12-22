@@ -13,7 +13,7 @@ input.on("line", (line) => {
     response = { v: 1, id: request.id, type: "result", ok: true, result: { status: "ready" } };
   } else if (request.op === "capabilities") {
     response = { v: 1, id: request.id, type: "result", ok: true, result: {
-      backend: process.env.API_KEY || "cpu", supports_i4: true, supports_streaming: true,
+      backend: process.env.OMNI_MODEL_DIR || process.env.API_KEY || "cpu", supports_i4: true, supports_streaming: true,
       operations: ["ping", "capabilities", "cancel", "generate"]
     } };
   } else if (request.op === "cancel") {
@@ -203,6 +203,21 @@ test("cancels an active streamed generation by its correlated request ID", async
     if (cancellation.type === "result") assert.equal(cancellation.result.cancelled, true);
     const terminal = await generation.completion;
     assert.equal(terminal.type, "cancelled");
+  } finally {
+    client.stop();
+  }
+});
+
+
+test("maps the configured model directory into the worker allowlist", async () => {
+  const client = new RustWorkerClient({
+    executable: process.execPath,
+    args: ["-e", fakeWorker],
+    env: { PATH: process.env.PATH, OMNIROUTE_RUST_MODEL_DIR: "/opt/omni-models" },
+  });
+  try {
+    const capabilities = await client.start();
+    assert.equal(capabilities.backend, "/opt/omni-models");
   } finally {
     client.stop();
   }
