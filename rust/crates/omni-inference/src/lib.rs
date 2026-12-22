@@ -1,5 +1,7 @@
 //! Backend-neutral inference contracts and a small CPU reference implementation.
 
+#[cfg(any(feature = "cuda", feature = "metal"))]
+mod gpu;
 mod architecture;
 mod autoregressive;
 mod backend;
@@ -11,6 +13,8 @@ mod stream;
 mod tokenizer;
 mod transformer;
 
+#[cfg(any(feature = "cuda", feature = "metal"))]
+pub use gpu::{resolve_execution_backend, CandleGpuBackend};
 pub use architecture::{ArchitectureRegistry, DecoderFactory};
 pub use autoregressive::{AutoregressiveGreedyGenerator, TokenDecoder};
 pub use backend::{
