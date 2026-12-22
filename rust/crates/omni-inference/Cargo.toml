@@ -8,8 +8,8 @@ rust-version.workspace = true
 [features]
 default = ["cpu"]
 cpu = []
-cuda = ["dep:cudarc"]
-metal = []
+cuda = ["dep:candle-core", "candle-core/cuda"]
+metal = ["dep:candle-core", "candle-core/metal"]
 vulkan = []
 tracing = []
 
@@ -18,7 +18,7 @@ omni-quant = { path = "../omni-quant" }
 omni-memory = { path = "../../omni-memory" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-cudarc = { version = "0.12", optional = true, default-features = false, features = ["std", "driver", "cuda-12000"] }
+candle-core = { version = "0.8.4", optional = true, default-features = false }
 
 [lints]
 workspace = true
