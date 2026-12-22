@@ -9,14 +9,28 @@ export type RustWorkerRequest =
   | { v: 1; id: string; op: "cancel"; target_id: string }
   | { v: 1; id: string; op: "generate"; [key: string]: unknown };
 
-export type RustWorkerResponse = {
-  v: 1;
-  id: string | null;
-  type: "result" | "error";
-  ok: boolean;
-  result?: Record<string, unknown>;
-  error?: { code: string; message: string };
-};
+type RustWorkerResponseBase = { v: 1; id: string | null };
+export type RustWorkerResponse =
+  | (RustWorkerResponseBase & {
+      type: "result";
+      ok: true;
+      result: Record<string, unknown>;
+    })
+  | (RustWorkerResponseBase & {
+      type: "error" | "cancelled";
+      ok: false;
+      error: { code: string; message: string };
+    })
+  | (RustWorkerResponseBase & {
+      type: "token";
+      ok: true;
+      token_id: number;
+      text: string;
+    })
+  | (RustWorkerResponseBase & {
+      type: "done";
+      ok: true;
+    });
 
 export function encodeRustWorkerFrame(request: RustWorkerRequest): Buffer {
   if (request.v !== RUST_WORKER_PROTOCOL_VERSION || !request.id.trim()) {
@@ -37,28 +51,49 @@ export function decodeRustWorkerResponse(line: string): RustWorkerResponse {
   if (value === null || typeof value !== "object") {
     throw new TypeError("Rust worker response must be an object");
   }
-  const response = value as Partial<RustWorkerResponse>;
+  const response = value as Record<string, unknown>;
   if (
     response.v !== RUST_WORKER_PROTOCOL_VERSION ||
     !(response.id === null || (typeof response.id === "string" && response.id.length > 0)) ||
-    (response.type !== "result" && response.type !== "error") ||
+    typeof response.type !== "string" ||
     typeof response.ok !== "boolean"
   ) {
     throw new TypeError("Rust worker response envelope is invalid");
   }
+
   if (response.type === "result") {
-    if (response.ok !== true || response.result === null || typeof response.result !== "object" || Array.isArray(response.result) || response.error !== undefined) {
+    if (response.ok !== true || response.result === null ||
+        typeof response.result !== "object" || Array.isArray(response.result) ||
+        response.error !== undefined) {
       throw new TypeError("Rust worker result frame is invalid");
     }
-  } else {
-    const error = response.error;
+    return response as RustWorkerResponse;
+  }
+  if (response.type === "token") {
+    if (response.ok !== true || !Number.isSafeInteger(response.token_id) ||
+        (response.token_id as number) < 0 || typeof response.text !== "string" ||
+        response.result !== undefined || response.error !== undefined) {
+      throw new TypeError("Rust worker token frame is invalid");
+    }
+    return response as RustWorkerResponse;
+  }
+  if (response.type === "done") {
+    if (response.ok !== true || response.result !== undefined || response.error !== undefined) {
+      throw new TypeError("Rust worker completion frame is invalid");
+    }
+    return response as RustWorkerResponse;
+  }
+  if (response.type === "error" || response.type === "cancelled") {
+    const error = response.error as Record<string, unknown> | undefined;
     if (response.ok !== false || error === null || typeof error !== "object" ||
         typeof error.code !== "string" || !error.code ||
-        typeof error.message !== "string" || !error.message || response.result !== undefined) {
+        typeof error.message !== "string" || !error.message ||
+        response.result !== undefined) {
       throw new TypeError("Rust worker error frame is invalid");
     }
+    return response as RustWorkerResponse;
   }
-  return response as RustWorkerResponse;
+  throw new TypeError("Rust worker response type is unsupported");
 }
 
 /** Incremental UTF-8/JSONL decoder with a strict per-frame byte ceiling. */
