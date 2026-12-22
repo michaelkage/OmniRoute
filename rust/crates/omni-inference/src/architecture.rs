@@ -32,7 +32,11 @@ impl ArchitectureRegistry {
         self.factories.contains_key(architecture)
     }
 
-    pub fn build(&self, model: LoadedModel, kv_cache_bytes: usize) -> Result<Box<dyn TokenDecoder>, InferenceError> {
+    pub fn build(
+        &self,
+        model: LoadedModel,
+        kv_cache_bytes: usize,
+    ) -> Result<Box<dyn TokenDecoder>, InferenceError> {
         self.build_with_backend(model, kv_cache_bytes, Box::new(CpuBackend))
     }
 
@@ -44,7 +48,9 @@ impl ArchitectureRegistry {
     ) -> Result<Box<dyn TokenDecoder>, InferenceError> {
         let architecture = model.config.architecture.clone();
         let factory = self.factories.get(&architecture).ok_or_else(|| {
-            InferenceError::InvalidModel(format!("no decoder registered for architecture {architecture}"))
+            InferenceError::InvalidModel(format!(
+                "no decoder registered for architecture {architecture}"
+            ))
         })?;
         factory(model, kv_cache_bytes, backend)
     }
@@ -55,5 +61,9 @@ fn build_transformer(
     kv_cache_bytes: usize,
     backend: Box<dyn ExecutionBackend>,
 ) -> Result<Box<dyn TokenDecoder>, InferenceError> {
-    Ok(Box::new(TransformerDecoder::from_model_with_backend(model, kv_cache_bytes, backend)?))
+    Ok(Box::new(TransformerDecoder::from_model_with_backend(
+        model,
+        kv_cache_bytes,
+        backend,
+    )?))
 }
