@@ -233,12 +233,15 @@ fn worker_rejects_model_paths_outside_configured_directory(
         .write_all(format!("{}\\n", serde_json::to_string(&request)?).as_bytes())?;
     drop(child.stdin.take());
     let frames = collect(&mut child)?;
-    assert!(frames.iter().any(|frame| {
-        frame["id"] == "path-traversal"
-            && frame["type"] == "error"
-            && frame["error"]["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("relative to OMNI_MODEL_DIR"))
-    }));
+    assert!(
+        frames.iter().any(|frame| {
+            frame["id"] == "path-traversal"
+                && frame["type"] == "error"
+                && frame["error"]["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("relative to OMNI_MODEL_DIR"))
+        }),
+        "unexpected path traversal frames: {frames:?}"
+    );
     Ok(())
 }
