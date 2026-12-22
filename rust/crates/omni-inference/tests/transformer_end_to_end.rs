@@ -1,7 +1,7 @@
 use omni_inference::{
     load_safetensors_model, ArchitectureRegistry, AutoregressiveGreedyGenerator, ByteTokenizer,
     CancellationToken, EventSink, GenerationConfig, GenerationEvent, InferenceError,
-    ModelLoadLimits, TokenDecoder, TokenizerRegistry,
+    ModelLoadLimits, TokenizerRegistry,
 };
 use std::fs;
 use std::io::Write;
