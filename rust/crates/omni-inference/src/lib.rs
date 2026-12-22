@@ -1,12 +1,17 @@
 //! Backend-neutral inference contracts and a small CPU reference implementation.
 
+mod architecture;
 mod autoregressive;
 mod backend;
 pub mod metrics;
 mod model;
 mod model_reader;
+mod model_format;
 mod stream;
+mod tokenizer;
+mod transformer;
 
+pub use architecture::{ArchitectureRegistry, DecoderFactory};
 pub use autoregressive::{AutoregressiveGreedyGenerator, TokenDecoder};
 pub use backend::{
     resolve_backend, BackendCapabilities, BackendKind, CpuBackend, DeviceRequest, ExecutionBackend,
@@ -17,6 +22,9 @@ pub use model::{
     DEFAULT_MAX_MODEL_BYTES,
 };
 pub use model_reader::{FileModelReader, TensorDescriptor};
+pub use model_format::{load_omni_model, LoadedModel, ModelConfig, ModelLoadLimits, OMNI_MODEL_MAGIC};
+pub use tokenizer::{ByteTokenizer, TokenizerRegistry};
+pub use transformer::TransformerDecoder;
 pub use stream::{
     CancellationToken, EventSink, GenerationConfig, GenerationEvent, GreedyReferenceGenerator,
     SyncChannelEventSink, TokenGenerator,
