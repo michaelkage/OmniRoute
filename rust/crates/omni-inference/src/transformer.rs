@@ -73,13 +73,13 @@ impl TransformerDecoder {
             layers.push(LayerWeights {
                 attention_norm: take_tensor(&mut model.tensors, &format!("{prefix}attention_norm.weight"), h)?,
                 wq: take_tensor(&mut model.tensors, &format!("{prefix}attention.wq.weight"), hidden_hidden)?,
-                wk: take_tensor(&mut model.tensors, &format!("{prefix}attention.wk.weight"), h * h)?,
+                wk: take_tensor(&mut model.tensors, &format!("{prefix}attention.wk.weight"), hidden_hidden)?,
                 wv: take_tensor(&mut model.tensors, &format!("{prefix}attention.wv.weight"), h * h)?,
                 wo: take_tensor(&mut model.tensors, &format!("{prefix}attention.wo.weight"), h * h)?,
                 ffn_norm: take_tensor(&mut model.tensors, &format!("{prefix}ffn_norm.weight"), h)?,
                 w1: take_tensor(&mut model.tensors, &format!("{prefix}feed_forward.w1.weight"), intermediate_hidden)?,
                 w2: take_tensor(&mut model.tensors, &format!("{prefix}feed_forward.w2.weight"), intermediate_hidden)?,
-                w3: take_tensor(&mut model.tensors, &format!("{prefix}feed_forward.w3.weight"), i * h)?,
+                w3: take_tensor(&mut model.tensors, &format!("{prefix}feed_forward.w3.weight"), intermediate_hidden)?,
             });
         }
         if !model.tensors.is_empty() {
