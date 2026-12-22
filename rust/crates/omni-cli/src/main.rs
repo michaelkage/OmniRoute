@@ -276,7 +276,11 @@ fn worker() -> io::Result<()> {
                         }
                         let model_path = request.get("model_path").and_then(Value::as_str).map(PathBuf::from);
                         let prompt = request.get("prompt").and_then(Value::as_str).map(str::to_owned);
-                        let max_tokens = request.get("max_tokens").and_then(Value::as_u64).unwrap_or(128) as usize;
+                        let max_tokens = request.get("max_tokens").and_then(Value::as_u64)
+                            .map(usize::try_from)
+                            .map(|value| value.unwrap_or(Err(())))
+                            .map(|value| value.unwrap_or(0))
+                            .unwrap_or(128);
                         let backend_name = request.get("backend").and_then(Value::as_str).unwrap_or("cpu").to_string();
                         let (Some(model_path), Some(prompt)) = (model_path, prompt) else {
                             write_frame(&mut output, json!({
