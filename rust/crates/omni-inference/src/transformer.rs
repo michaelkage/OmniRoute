@@ -242,8 +242,8 @@ impl TransformerDecoder {
             let heads = self.config.num_heads;
             let head_dim = h / heads;
 
-            for position in start_position..context.len() {
-                let token = context[position] as usize;
+            for (position, token_id) in context.iter().copied().enumerate().skip(start_position) {
+                let token = token_id as usize;
                 let embedding_start = token * h;
                 let mut hidden = self.embeddings[embedding_start..embedding_start + h].to_vec();
 
