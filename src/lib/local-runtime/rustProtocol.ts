@@ -15,21 +15,33 @@ export type RustWorkerResponse =
       type: "result";
       ok: true;
       result: Record<string, unknown>;
+      error?: never;
+      token_id?: never;
+      text?: never;
     })
   | (RustWorkerResponseBase & {
       type: "error" | "cancelled";
       ok: false;
       error: { code: string; message: string };
+      result?: never;
+      token_id?: never;
+      text?: never;
     })
   | (RustWorkerResponseBase & {
       type: "token";
       ok: true;
       token_id: number;
       text: string;
+      result?: never;
+      error?: never;
     })
   | (RustWorkerResponseBase & {
       type: "done";
       ok: true;
+      result?: never;
+      error?: never;
+      token_id?: never;
+      text?: never;
     });
 
 export function encodeRustWorkerFrame(request: RustWorkerRequest): Buffer {
