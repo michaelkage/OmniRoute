@@ -1,10 +1,14 @@
-use crate::{BoundedFileModelLoader, InferenceError, ModelLoader};
+use crate::{FileModelReader, InferenceError};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub const OMNI_MODEL_MAGIC: &str = "OMNI-TRANSFORMER-1";
+pub const OMNI_MODEL_MAGIC: &[u8; 8] = b"OMNIMDL1";
+pub const OMNI_MODEL_FORMAT: &str = "OMNI-TENSOR-1";
 pub const DEFAULT_MAX_TENSOR_ELEMENTS: usize = 64 * 1024 * 1024;
+const HEADER_BYTES: usize = 12;
+const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
+const TENSOR_READ_CHUNK_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelConfig {
@@ -27,15 +31,23 @@ fn default_rope_theta() -> f32 { 10_000.0 }
 fn default_tokenizer_id() -> String { "byte".to_string() }
 
 #[derive(Debug, Deserialize)]
-struct ModelDocument {
+struct TensorMetadata {
+    shape: Vec<usize>,
+    /// Byte offset relative to the start of the tensor payload section.
+    offset: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct ModelManifest {
     format: String,
     config: ModelConfig,
-    tensors: BTreeMap<String, Vec<f32>>,
+    tensors: BTreeMap<String, TensorMetadata>,
 }
 
 #[derive(Debug)]
 pub struct LoadedModel {
     pub config: ModelConfig,
+    /// Host-endian f32 tensors loaded individually through bounded chunk reads.
     pub tensors: BTreeMap<String, Vec<f32>>,
 }
 
@@ -49,48 +61,85 @@ pub struct ModelLoadLimits {
 impl Default for ModelLoadLimits {
     fn default() -> Self {
         Self {
-            max_file_bytes: 64 * 1024 * 1024,
+            max_file_bytes: 2 * 1024 * 1024 * 1024,
             max_tensor_elements: DEFAULT_MAX_TENSOR_ELEMENTS,
-            max_tensor_count: 256,
+            max_tensor_count: 512,
         }
     }
 }
 
-/// Loads the versioned, UTF-8 OMNI tensor-container format. The file size,
-/// tensor count and aggregate element count are checked before model use.
+/// Binary OMNI-TENSOR-1 layout:
+/// [8-byte magic][u32 LE manifest length][JSON manifest][f32 LE tensor payloads].
+/// Tensor offsets in the manifest are relative to the first payload byte.
+/// The manifest and each tensor read are separately bounded; the complete
+/// model file is never copied into one temporary byte vector.
 pub fn load_omni_model(path: &Path, limits: ModelLoadLimits) -> Result<LoadedModel, InferenceError> {
     if limits.max_tensor_elements == 0 || limits.max_tensor_count == 0 {
         return Err(InferenceError::InvalidModel("model tensor limits must be non-zero".into()));
     }
-    let file = BoundedFileModelLoader::new(limits.max_file_bytes).load(path)?;
-    let document: ModelDocument = serde_json::from_slice(&file.bytes)
+    let mut reader = FileModelReader::open(path, limits.max_file_bytes, TENSOR_READ_CHUNK_BYTES)?;
+    if reader.len() < HEADER_BYTES as u64 {
+        return Err(InferenceError::InvalidModel("model file is shorter than the OMNI header".into()));
+    }
+    let header = reader.read_range(0, HEADER_BYTES)?;
+    if &header[..8] != OMNI_MODEL_MAGIC {
+        return Err(InferenceError::InvalidModel("invalid OMNI model magic".into()));
+    }
+    let manifest_len = u32::from_le_bytes([header[8], header[9], header[10], header[11]]) as usize;
+    if manifest_len == 0 || manifest_len > MAX_MANIFEST_BYTES {
+        return Err(InferenceError::InvalidModel("manifest length is zero or exceeds 1 MiB".into()));
+    }
+    let payload_offset = (HEADER_BYTES as u64).checked_add(manifest_len as u64)
+        .ok_or_else(|| InferenceError::InvalidModel("manifest end offset overflow".into()))?;
+    if payload_offset > reader.len() {
+        return Err(InferenceError::InvalidModel("manifest extends beyond model file".into()));
+    }
+    let manifest_bytes = reader.read_range(HEADER_BYTES as u64, manifest_len)?;
+    let manifest: ModelManifest = serde_json::from_slice(&manifest_bytes)
         .map_err(|error| InferenceError::InvalidModel(format!("OMNI manifest parse failed: {error}")))?;
-    if document.format != OMNI_MODEL_MAGIC {
+    if manifest.format != OMNI_MODEL_FORMAT {
         return Err(InferenceError::InvalidModel(format!(
-            "unsupported model format {}; expected {OMNI_MODEL_MAGIC}", document.format
+            "unsupported model format {}; expected {OMNI_MODEL_FORMAT}", manifest.format
         )));
     }
-    if document.tensors.is_empty() || document.tensors.len() > limits.max_tensor_count {
+    if manifest.tensors.is_empty() || manifest.tensors.len() > limits.max_tensor_count {
         return Err(InferenceError::InvalidModel("tensor count is empty or exceeds configured limit".into()));
     }
-    let mut total = 0usize;
-    for (name, values) in &document.tensors {
-        if name.is_empty() || values.is_empty() {
-            return Err(InferenceError::InvalidModel("tensor names and values must be non-empty".into()));
+    validate_config(&manifest.config)?;
+
+    let payload_len = reader.len() - payload_offset;
+    let mut total_elements = 0usize;
+    let mut tensors = BTreeMap::new();
+    for (name, descriptor) in manifest.tensors {
+        if name.trim().is_empty() || descriptor.shape.is_empty() {
+            return Err(InferenceError::InvalidModel("tensor names and shapes must be non-empty".into()));
         }
-        if values.iter().any(|value| !value.is_finite()) {
-            return Err(InferenceError::InvalidModel(format!("tensor {name} contains non-finite values")));
-        }
-        total = total.checked_add(values.len())
+        let elements = descriptor.shape.iter().try_fold(1usize, |count, dimension| {
+            if *dimension == 0 { None } else { count.checked_mul(*dimension) }
+        }).ok_or_else(|| InferenceError::InvalidModel(format!("tensor {name} has invalid or overflowing dimensions")))?;
+        total_elements = total_elements.checked_add(elements)
             .ok_or_else(|| InferenceError::InvalidModel("aggregate tensor size overflow".into()))?;
-        if total > limits.max_tensor_elements {
+        if total_elements > limits.max_tensor_elements {
             return Err(InferenceError::InvalidModel(format!(
-                "aggregate tensor elements {total} exceed limit {}", limits.max_tensor_elements
+                "aggregate tensor elements {total_elements} exceed limit {}", limits.max_tensor_elements
             )));
         }
+        let tensor_bytes = elements.checked_mul(4)
+            .ok_or_else(|| InferenceError::InvalidModel(format!("tensor {name} byte size overflow")))?;
+        let tensor_bytes_u64 = u64::try_from(tensor_bytes)
+            .map_err(|_| InferenceError::InvalidModel(format!("tensor {name} size is not addressable")))?;
+        let relative_end = descriptor.offset.checked_add(tensor_bytes_u64)
+            .ok_or_else(|| InferenceError::InvalidModel(format!("tensor {name} range overflows")))?;
+        if relative_end > payload_len {
+            return Err(InferenceError::InvalidModel(format!("tensor {name} extends beyond payload section")));
+        }
+        let absolute_offset = payload_offset.checked_add(descriptor.offset)
+            .ok_or_else(|| InferenceError::InvalidModel(format!("tensor {name} absolute offset overflows")))?;
+        let tensor = reader.read_f32_tensor(absolute_offset, descriptor.shape, TENSOR_READ_CHUNK_BYTES)?;
+        tensors.insert(name, tensor.values);
     }
-    validate_config(&document.config)?;
-    Ok(LoadedModel { config: document.config, tensors: document.tensors })
+
+    Ok(LoadedModel { config: manifest.config, tensors })
 }
 
 fn validate_config(config: &ModelConfig) -> Result<(), InferenceError> {
