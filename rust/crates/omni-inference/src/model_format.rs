@@ -243,6 +243,12 @@ fn validate_config(config: &ModelConfig) -> Result<(), InferenceError> {
     {
         return Err(InferenceError::InvalidModel("model dimensions must be non-zero and vocabulary >= 2".into()));
     }
+    if config.vocab_size > 1_000_000 || config.hidden_size > 65_536
+        || config.intermediate_size > 262_144 || config.num_layers > 256
+        || config.max_sequence_length > 1_000_000
+    {
+        return Err(InferenceError::InvalidModel("model dimensions exceed hard safety limits".into()));
+    }
     if config.hidden_size % config.num_heads != 0 || (config.hidden_size / config.num_heads) % 2 != 0 {
         return Err(InferenceError::InvalidModel("hidden size must divide evenly into heads with even head dimensions".into()));
     }
