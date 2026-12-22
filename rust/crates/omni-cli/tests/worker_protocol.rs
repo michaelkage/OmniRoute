@@ -227,7 +227,7 @@ fn worker_rejects_model_paths_outside_configured_directory(
         "model_path": "../outside.safetensors", "prompt": "A", "max_tokens": 1
     });
     let mut frame = serde_json::to_vec(&request)?;
-    frame.push(b'\\n');
+    frame.push(10);
     child
         .stdin
         .as_mut()
