@@ -1,5 +1,4 @@
 {
-  "format": "OMNI-TRANSFORMER-1",
   "config": {
     "architecture": "llama",
     "vocab_size": 256,
@@ -1094,5 +1093,6 @@
       0,
       0
     ]
-  }
+  },
+  "fixture_format": "safetensors-test-source-v1"
 }
