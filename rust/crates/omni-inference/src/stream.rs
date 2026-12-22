@@ -1,10 +1,12 @@
 use crate::{ExecutionBackend, InferenceError, Tensor};
 use omni_quant::PackedTensor;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::SyncSender,
     Arc,
 };
+
+static NEXT_GENERATION_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, Copy)]
 pub struct GenerationConfig {
@@ -29,14 +31,28 @@ pub enum GenerationEvent {
 
 /// A cloneable cancellation handle. Cancellation is cooperative and is checked
 /// before backend execution and before each event is delivered.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct CancellationToken {
     cancelled: Arc<AtomicBool>,
+    generation_id: u64,
+}
+
+impl Default for CancellationToken {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl CancellationToken {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            generation_id: NEXT_GENERATION_ID.fetch_add(1, Ordering::Relaxed).max(1),
+        }
+    }
+
+    pub(crate) fn generation_id(&self) -> u64 {
+        self.generation_id
     }
 
     pub fn cancel(&self) {
