@@ -226,11 +226,13 @@ fn worker_rejects_model_paths_outside_configured_directory(
         "v": 1, "id": "path-traversal", "op": "generate",
         "model_path": "../outside.safetensors", "prompt": "A", "max_tokens": 1
     });
+    let mut frame = serde_json::to_vec(&request)?;
+    frame.push(b'\\n');
     child
         .stdin
         .as_mut()
         .ok_or("worker stdin unavailable")?
-        .write_all(format!("{}\\n", serde_json::to_string(&request)?).as_bytes())?;
+        .write_all(&frame)?;
     drop(child.stdin.take());
     let frames = collect(&mut child)?;
     assert!(
