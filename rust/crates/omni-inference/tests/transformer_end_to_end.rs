@@ -13,7 +13,9 @@ static NEXT_FILE: AtomicU64 = AtomicU64::new(1);
 
 struct TempModel(PathBuf);
 impl Drop for TempModel {
-    fn drop(&mut self) { let _ = fs::remove_file(&self.0); }
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
 }
 
 fn write_binary_fixture() -> Result<TempModel, Box<dyn std::error::Error>> {
@@ -55,19 +57,32 @@ fn tiny_model_loads_dispatches_tokenizes_and_generates() -> Result<(), Box<dyn s
 
     let logits = decoder.next_token_logits(&prompt)?;
     assert_eq!(logits.len(), 256);
-    assert_eq!(logits.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map(|(id, _)| id), Some(0));
+    assert_eq!(
+        logits
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(id, _)| id),
+        Some(0)
+    );
 
     let mut events = Events(Vec::new());
     AutoregressiveGreedyGenerator.generate_to_sink(
         decoder.as_ref(),
         &prompt,
-        GenerationConfig { max_tokens: 8, temperature: 0.0 },
+        GenerationConfig {
+            max_tokens: 8,
+            temperature: 0.0,
+        },
         16,
         eos,
         &CancellationToken::new(),
         &mut events,
     )?;
-    assert_eq!(events.0, vec![GenerationEvent::Token(0), GenerationEvent::Finished]);
+    assert_eq!(
+        events.0,
+        vec![GenerationEvent::Token(0), GenerationEvent::Finished]
+    );
     Ok(())
 }
 
@@ -76,14 +91,18 @@ fn parser_rejects_file_larger_than_configured_budget() -> Result<(), Box<dyn std
     let fixture = write_binary_fixture()?;
     let result = load_safetensors_model(
         &fixture.0,
-        ModelLoadLimits { max_file_bytes: 64, ..ModelLoadLimits::default() },
+        ModelLoadLimits {
+            max_file_bytes: 64,
+            ..ModelLoadLimits::default()
+        },
     );
     assert!(matches!(result, Err(InferenceError::ModelTooLarge { .. })));
     Ok(())
 }
 
 #[test]
-fn tokenizer_registry_rejects_duplicates_and_unknown_ids() -> Result<(), Box<dyn std::error::Error>> {
+fn tokenizer_registry_rejects_duplicates_and_unknown_ids() -> Result<(), Box<dyn std::error::Error>>
+{
     let mut registry = TokenizerRegistry::new();
     registry.register("bytes", ByteTokenizer)?;
     assert!(registry.register("bytes", ByteTokenizer).is_err());
