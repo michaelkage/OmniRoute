@@ -47,7 +47,7 @@ impl ExecutionBackend for CandleGpuBackend {
     fn capabilities(&self) -> BackendCapabilities {
         BackendCapabilities {
             kind: self.kind,
-            supports_f16: true,
+            supports_f16: false,
             supports_i8: false,
             // The GPU adapter currently dequantizes packed INT4 to f32 before
             // upload; it does not claim native low-bit matrix instructions.
@@ -97,5 +97,30 @@ impl ExecutionBackend for CandleGpuBackend {
         let shape = if vector_input { vec![output_features] } else { vec![batch, output_features] };
         Tensor::new(shape, values)
     }
+    fn linear_f32(
+        &self,
+        input: &[f32],
+        weights: &[f32],
+        output_features: usize,
+        input_features: usize,
+    ) -> Result<Vec<f32>, InferenceError> {
+        let expected = output_features.checked_mul(input_features)
+            .ok_or_else(|| InferenceError::InvalidModel("GPU projection dimensions overflow".into()))?;
+        if input_features == 0 || output_features == 0 || input.len() != input_features || weights.len() != expected {
+            return Err(InferenceError::InvalidModel("GPU dense projection shape mismatch".into()));
+        }
+        let device = self.device()?;
+        let lhs = CandleTensor::from_vec(input.to_vec(), (1, input_features), &device)
+            .map_err(|error| InferenceError::BackendUnavailable(format!("GPU activation upload failed: {error}")))?;
+        let rhs = CandleTensor::from_vec(weights.to_vec(), (output_features, input_features), &device)
+            .map_err(|error| InferenceError::BackendUnavailable(format!("GPU weight upload failed: {error}")))?;
+        let output = lhs.matmul(&rhs.t()
+            .map_err(|error| InferenceError::BackendUnavailable(format!("GPU transpose failed: {error}")))?)
+            .map_err(|error| InferenceError::BackendUnavailable(format!("GPU projection failed: {error}")))?;
+        output.flatten_all()
+            .and_then(|flat| flat.to_vec1::<f32>())
+            .map_err(|error| InferenceError::BackendUnavailable(format!("GPU projection download failed: {error}")))
+    }
+
 }
 
