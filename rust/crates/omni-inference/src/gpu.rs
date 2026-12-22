@@ -71,7 +71,7 @@ impl ExecutionBackend for CandleGpuBackend {
         }
 
         let device = self.device();
-        let lhs = CandleTensor::from_vec(input.values.clone(), (batch, input_features), &device)
+        let lhs = CandleTensor::from_vec(input.values.clone(), (batch, input_features), device)
             .map_err(|error| InferenceError::BackendUnavailable(format!("GPU input upload failed: {error}")))?;
         let rhs = CandleTensor::from_vec(dense_weights, (output_features, input_features), &device)
             .map_err(|error| InferenceError::BackendUnavailable(format!("GPU weight upload failed: {error}")))?;
@@ -97,7 +97,7 @@ impl ExecutionBackend for CandleGpuBackend {
         if input_features == 0 || output_features == 0 || input.len() != input_features || weights.len() != expected {
             return Err(InferenceError::InvalidModel("GPU dense projection shape mismatch".into()));
         }
-        let device = self.device()?;
+        let device = self.device();
         let lhs = CandleTensor::from_vec(input.to_vec(), (1, input_features), &device)
             .map_err(|error| InferenceError::BackendUnavailable(format!("GPU activation upload failed: {error}")))?;
         let rhs = CandleTensor::from_vec(weights.to_vec(), (output_features, input_features), &device)
