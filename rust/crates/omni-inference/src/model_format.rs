@@ -27,8 +27,12 @@ pub struct ModelConfig {
     pub eos_token_id: Option<u32>,
 }
 
-fn default_rope_theta() -> f32 { 10_000.0 }
-fn default_tokenizer_id() -> String { "byte".to_string() }
+fn default_rope_theta() -> f32 {
+    10_000.0
+}
+fn default_tokenizer_id() -> String {
+    "byte".to_string()
+}
 
 #[derive(Debug, Deserialize)]
 struct TensorMetadata {
@@ -65,50 +69,84 @@ impl Default for ModelLoadLimits {
 /// Loads standard Hugging Face Safetensors files. OmniRoute-specific model
 /// architecture metadata is stored in the standard __metadata__ map under
 /// "omni.config". F32, F16 and BF16 tensors are converted to host f32.
-pub fn load_safetensors_model(path: &Path, limits: ModelLoadLimits) -> Result<LoadedModel, InferenceError> {
+pub fn load_safetensors_model(
+    path: &Path,
+    limits: ModelLoadLimits,
+) -> Result<LoadedModel, InferenceError> {
     if limits.max_tensor_elements == 0 || limits.max_tensor_count == 0 {
-        return Err(InferenceError::InvalidModel("model tensor limits must be non-zero".into()));
+        return Err(InferenceError::InvalidModel(
+            "model tensor limits must be non-zero".into(),
+        ));
     }
     let mut reader = FileModelReader::open(path, limits.max_file_bytes, TENSOR_READ_CHUNK_BYTES)?;
     if reader.len() < HEADER_PREFIX_BYTES as u64 {
-        return Err(InferenceError::InvalidModel("Safetensors file is shorter than its header prefix".into()));
+        return Err(InferenceError::InvalidModel(
+            "Safetensors file is shorter than its header prefix".into(),
+        ));
     }
     let prefix = reader.read_range(0, HEADER_PREFIX_BYTES)?;
     let header_len = u64::from_le_bytes([
         prefix[0], prefix[1], prefix[2], prefix[3], prefix[4], prefix[5], prefix[6], prefix[7],
     ]);
-    let header_len = usize::try_from(header_len)
-        .map_err(|_| InferenceError::InvalidModel("Safetensors header length is not addressable".into()))?;
+    let header_len = usize::try_from(header_len).map_err(|_| {
+        InferenceError::InvalidModel("Safetensors header length is not addressable".into())
+    })?;
     if header_len == 0 || header_len > MAX_HEADER_BYTES {
-        return Err(InferenceError::InvalidModel("Safetensors header is empty or exceeds 1 MiB".into()));
+        return Err(InferenceError::InvalidModel(
+            "Safetensors header is empty or exceeds 1 MiB".into(),
+        ));
     }
-    let data_start = (HEADER_PREFIX_BYTES as u64).checked_add(header_len as u64)
+    let data_start = (HEADER_PREFIX_BYTES as u64)
+        .checked_add(header_len as u64)
         .ok_or_else(|| InferenceError::InvalidModel("Safetensors data offset overflow".into()))?;
     if data_start > reader.len() {
-        return Err(InferenceError::InvalidModel("Safetensors header extends beyond file".into()));
+        return Err(InferenceError::InvalidModel(
+            "Safetensors header extends beyond file".into(),
+        ));
     }
     let header_bytes = reader.read_range(HEADER_PREFIX_BYTES as u64, header_len)?;
-    let header: Value = serde_json::from_slice(&header_bytes)
-        .map_err(|error| InferenceError::InvalidModel(format!("Safetensors header JSON is invalid: {error}")))?;
-    let root = header.as_object()
-        .ok_or_else(|| InferenceError::InvalidModel("Safetensors header must be a JSON object".into()))?;
-    let metadata = root.get("__metadata__").and_then(Value::as_object)
-        .ok_or_else(|| InferenceError::InvalidModel("Safetensors __metadata__ is missing".into()))?;
-    let config_json = metadata.get(SAFETENSORS_CONFIG_METADATA_KEY).and_then(Value::as_str)
-        .ok_or_else(|| InferenceError::InvalidModel(format!("Safetensors metadata key {SAFETENSORS_CONFIG_METADATA_KEY} is missing")))?;
-    let config: ModelConfig = serde_json::from_str(config_json)
-        .map_err(|error| InferenceError::InvalidModel(format!("model config metadata is invalid: {error}")))?;
+    let header: Value = serde_json::from_slice(&header_bytes).map_err(|error| {
+        InferenceError::InvalidModel(format!("Safetensors header JSON is invalid: {error}"))
+    })?;
+    let root = header.as_object().ok_or_else(|| {
+        InferenceError::InvalidModel("Safetensors header must be a JSON object".into())
+    })?;
+    let metadata = root
+        .get("__metadata__")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            InferenceError::InvalidModel("Safetensors __metadata__ is missing".into())
+        })?;
+    let config_json = metadata
+        .get(SAFETENSORS_CONFIG_METADATA_KEY)
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            InferenceError::InvalidModel(format!(
+                "Safetensors metadata key {SAFETENSORS_CONFIG_METADATA_KEY} is missing"
+            ))
+        })?;
+    let config: ModelConfig = serde_json::from_str(config_json).map_err(|error| {
+        InferenceError::InvalidModel(format!("model config metadata is invalid: {error}"))
+    })?;
     validate_config(&config)?;
 
     let mut descriptors = BTreeMap::new();
     for (name, value) in root {
-        if name == "__metadata__" { continue; }
-        let descriptor: TensorMetadata = serde_json::from_value(value.clone())
-            .map_err(|error| InferenceError::InvalidModel(format!("tensor descriptor {name} is invalid: {error}")))?;
+        if name == "__metadata__" {
+            continue;
+        }
+        let descriptor: TensorMetadata =
+            serde_json::from_value(value.clone()).map_err(|error| {
+                InferenceError::InvalidModel(format!(
+                    "tensor descriptor {name} is invalid: {error}"
+                ))
+            })?;
         descriptors.insert(name.clone(), descriptor);
     }
     if descriptors.is_empty() || descriptors.len() > limits.max_tensor_count {
-        return Err(InferenceError::InvalidModel("tensor count is empty or exceeds configured limit".into()));
+        return Err(InferenceError::InvalidModel(
+            "tensor count is empty or exceeds configured limit".into(),
+        ));
     }
 
     let payload_len = reader.len() - data_start;
@@ -116,25 +154,44 @@ pub fn load_safetensors_model(path: &Path, limits: ModelLoadLimits) -> Result<Lo
     let mut ranges = Vec::with_capacity(descriptors.len());
     for (name, descriptor) in &descriptors {
         if name.trim().is_empty() || descriptor.shape.is_empty() {
-            return Err(InferenceError::InvalidModel("tensor names and shapes must be non-empty".into()));
+            return Err(InferenceError::InvalidModel(
+                "tensor names and shapes must be non-empty".into(),
+            ));
         }
-        let elements = descriptor.shape.iter().try_fold(1usize, |count, dimension| {
-            if *dimension == 0 { None } else { count.checked_mul(*dimension) }
-        }).ok_or_else(|| InferenceError::InvalidModel(format!("tensor {name} has invalid or overflowing dimensions")))?;
-        total_elements = total_elements.checked_add(elements)
+        let elements = descriptor
+            .shape
+            .iter()
+            .try_fold(1usize, |count, dimension| {
+                if *dimension == 0 {
+                    None
+                } else {
+                    count.checked_mul(*dimension)
+                }
+            })
+            .ok_or_else(|| {
+                InferenceError::InvalidModel(format!(
+                    "tensor {name} has invalid or overflowing dimensions"
+                ))
+            })?;
+        total_elements = total_elements
+            .checked_add(elements)
             .ok_or_else(|| InferenceError::InvalidModel("aggregate tensor size overflow".into()))?;
         if total_elements > limits.max_tensor_elements {
             return Err(InferenceError::InvalidModel(format!(
-                "aggregate tensor elements {total_elements} exceed limit {}", limits.max_tensor_elements
+                "aggregate tensor elements {total_elements} exceed limit {}",
+                limits.max_tensor_elements
             )));
         }
         let element_bytes = dtype_width(&descriptor.dtype)?;
-        let expected_bytes = elements.checked_mul(element_bytes)
-            .ok_or_else(|| InferenceError::InvalidModel(format!("tensor {name} byte size overflow")))?;
+        let expected_bytes = elements.checked_mul(element_bytes).ok_or_else(|| {
+            InferenceError::InvalidModel(format!("tensor {name} byte size overflow"))
+        })?;
         let start = descriptor.data_offsets[0];
         let end = descriptor.data_offsets[1];
         if end < start || end - start != expected_bytes as u64 || end > payload_len {
-            return Err(InferenceError::InvalidModel(format!("tensor {name} has invalid data offsets")));
+            return Err(InferenceError::InvalidModel(format!(
+                "tensor {name} has invalid data offsets"
+            )));
         }
         ranges.push((start, end, name.clone()));
     }
@@ -142,7 +199,8 @@ pub fn load_safetensors_model(path: &Path, limits: ModelLoadLimits) -> Result<Lo
     for pair in ranges.windows(2) {
         if pair[0].1 > pair[1].0 {
             return Err(InferenceError::InvalidModel(format!(
-                "tensor data ranges overlap: {} and {}", pair[0].2, pair[1].2
+                "tensor data ranges overlap: {} and {}",
+                pair[0].2, pair[1].2
             )));
         }
     }
@@ -150,18 +208,28 @@ pub fn load_safetensors_model(path: &Path, limits: ModelLoadLimits) -> Result<Lo
     let mut tensors = BTreeMap::new();
     let mut tensor_shapes = BTreeMap::new();
     for (name, descriptor) in descriptors {
-        let start = data_start.checked_add(descriptor.data_offsets[0])
-            .ok_or_else(|| InferenceError::InvalidModel(format!("tensor {name} absolute offset overflow")))?;
+        let start = data_start
+            .checked_add(descriptor.data_offsets[0])
+            .ok_or_else(|| {
+                InferenceError::InvalidModel(format!("tensor {name} absolute offset overflow"))
+            })?;
         let values = read_tensor_f32(&mut reader, start, &descriptor)?;
         tensor_shapes.insert(name.clone(), descriptor.shape);
         tensors.insert(name, values);
     }
-    Ok(LoadedModel { config, tensors, tensor_shapes })
+    Ok(LoadedModel {
+        config,
+        tensors,
+        tensor_shapes,
+    })
 }
 
 /// Compatibility name retained for the local runtime while the on-disk format
 /// is the standard Safetensors container.
-pub fn load_omni_model(path: &Path, limits: ModelLoadLimits) -> Result<LoadedModel, InferenceError> {
+pub fn load_omni_model(
+    path: &Path,
+    limits: ModelLoadLimits,
+) -> Result<LoadedModel, InferenceError> {
     load_safetensors_model(path, limits)
 }
 
@@ -169,7 +237,9 @@ fn dtype_width(dtype: &str) -> Result<usize, InferenceError> {
     match dtype {
         "F32" => Ok(4),
         "F16" | "BF16" => Ok(2),
-        other => Err(InferenceError::InvalidModel(format!("unsupported Safetensors dtype {other}; supported: F32, F16, BF16"))),
+        other => Err(InferenceError::InvalidModel(format!(
+            "unsupported Safetensors dtype {other}; supported: F32, F16, BF16"
+        ))),
     }
 }
 
@@ -178,36 +248,53 @@ fn read_tensor_f32(
     absolute_offset: u64,
     descriptor: &TensorMetadata,
 ) -> Result<Vec<f32>, InferenceError> {
-    let elements = descriptor.shape.iter().try_fold(1usize, |count, dimension| count.checked_mul(*dimension))
+    let elements = descriptor
+        .shape
+        .iter()
+        .try_fold(1usize, |count, dimension| count.checked_mul(*dimension))
         .ok_or_else(|| InferenceError::InvalidModel("tensor dimensions overflow".into()))?;
     let width = dtype_width(&descriptor.dtype)?;
-    let total_bytes = elements.checked_mul(width)
+    let total_bytes = elements
+        .checked_mul(width)
         .ok_or_else(|| InferenceError::InvalidModel("tensor byte length overflow".into()))?;
     let chunk_limit = TENSOR_READ_CHUNK_BYTES / width * width;
     let mut values = Vec::with_capacity(elements);
     let mut consumed = 0usize;
     while consumed < total_bytes {
         let take = (total_bytes - consumed).min(chunk_limit);
-        let offset = absolute_offset.checked_add(consumed as u64)
+        let offset = absolute_offset
+            .checked_add(consumed as u64)
             .ok_or_else(|| InferenceError::InvalidModel("tensor chunk offset overflow".into()))?;
         let bytes = reader.read_range(offset, take)?;
         match descriptor.dtype.as_str() {
-            "F32" => for chunk in bytes.chunks_exact(4) {
-                values.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
-            },
-            "F16" => for chunk in bytes.chunks_exact(2) {
-                values.push(f16_to_f32(u16::from_le_bytes([chunk[0], chunk[1]])));
-            },
-            "BF16" => for chunk in bytes.chunks_exact(2) {
-                let bits = u32::from(u16::from_le_bytes([chunk[0], chunk[1]])) << 16;
-                values.push(f32::from_bits(bits));
-            },
-            _ => return Err(InferenceError::InvalidModel("unsupported tensor dtype".into())),
+            "F32" => {
+                for chunk in bytes.chunks_exact(4) {
+                    values.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+                }
+            }
+            "F16" => {
+                for chunk in bytes.chunks_exact(2) {
+                    values.push(f16_to_f32(u16::from_le_bytes([chunk[0], chunk[1]])));
+                }
+            }
+            "BF16" => {
+                for chunk in bytes.chunks_exact(2) {
+                    let bits = u32::from(u16::from_le_bytes([chunk[0], chunk[1]])) << 16;
+                    values.push(f32::from_bits(bits));
+                }
+            }
+            _ => {
+                return Err(InferenceError::InvalidModel(
+                    "unsupported tensor dtype".into(),
+                ))
+            }
         }
         consumed += take;
     }
     if values.iter().any(|value| !value.is_finite()) {
-        return Err(InferenceError::InvalidModel("tensor contains non-finite values".into()));
+        return Err(InferenceError::InvalidModel(
+            "tensor contains non-finite values".into(),
+        ));
     }
     Ok(values)
 }
@@ -236,30 +323,56 @@ fn f16_to_f32(bits: u16) -> f32 {
 
 fn validate_config(config: &ModelConfig) -> Result<(), InferenceError> {
     if !matches!(config.architecture.as_str(), "omni_transformer" | "llama") {
-        return Err(InferenceError::InvalidModel(format!("unsupported architecture: {}", config.architecture)));
+        return Err(InferenceError::InvalidModel(format!(
+            "unsupported architecture: {}",
+            config.architecture
+        )));
     }
     if config.tokenizer_id.trim().is_empty() {
-        return Err(InferenceError::InvalidModel("tokenizer_id must not be empty".into()));
+        return Err(InferenceError::InvalidModel(
+            "tokenizer_id must not be empty".into(),
+        ));
     }
-    if config.vocab_size < 2 || config.hidden_size == 0 || config.intermediate_size == 0
-        || config.num_heads == 0 || config.num_layers == 0 || config.max_sequence_length == 0
+    if config.vocab_size < 2
+        || config.hidden_size == 0
+        || config.intermediate_size == 0
+        || config.num_heads == 0
+        || config.num_layers == 0
+        || config.max_sequence_length == 0
     {
-        return Err(InferenceError::InvalidModel("model dimensions must be non-zero and vocabulary >= 2".into()));
+        return Err(InferenceError::InvalidModel(
+            "model dimensions must be non-zero and vocabulary >= 2".into(),
+        ));
     }
-    if config.vocab_size > 1_000_000 || config.hidden_size > 65_536
-        || config.intermediate_size > 262_144 || config.num_layers > 256
+    if config.vocab_size > 1_000_000
+        || config.hidden_size > 65_536
+        || config.intermediate_size > 262_144
+        || config.num_layers > 256
         || config.max_sequence_length > 1_000_000
     {
-        return Err(InferenceError::InvalidModel("model dimensions exceed hard safety limits".into()));
+        return Err(InferenceError::InvalidModel(
+            "model dimensions exceed hard safety limits".into(),
+        ));
     }
-    if config.hidden_size % config.num_heads != 0 || (config.hidden_size / config.num_heads) % 2 != 0 {
-        return Err(InferenceError::InvalidModel("hidden size must divide evenly into heads with even head dimensions".into()));
+    if config.hidden_size % config.num_heads != 0
+        || (config.hidden_size / config.num_heads) % 2 != 0
+    {
+        return Err(InferenceError::InvalidModel(
+            "hidden size must divide evenly into heads with even head dimensions".into(),
+        ));
     }
     if !config.rope_theta.is_finite() || config.rope_theta <= 1.0 {
-        return Err(InferenceError::InvalidModel("rope_theta must be finite and greater than one".into()));
+        return Err(InferenceError::InvalidModel(
+            "rope_theta must be finite and greater than one".into(),
+        ));
     }
-    if config.eos_token_id.is_some_and(|id| id as usize >= config.vocab_size) {
-        return Err(InferenceError::InvalidModel("EOS token ID is outside vocabulary".into()));
+    if config
+        .eos_token_id
+        .is_some_and(|id| id as usize >= config.vocab_size)
+    {
+        return Err(InferenceError::InvalidModel(
+            "EOS token ID is outside vocabulary".into(),
+        ));
     }
     Ok(())
 }
