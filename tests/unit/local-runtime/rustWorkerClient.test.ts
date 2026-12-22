@@ -22,7 +22,7 @@ input.on("line", (line) => {
   } else if (request.op === "generate") {
     process.stdout.write(JSON.stringify({
       v: 1, id: request.id, type: "token", ok: true, token_id: 65, text: "A"
-    }) + "\\\\n");
+    }) + "\\n");
     response = { v: 1, id: request.id, type: "done", ok: true };
   } else {
     response = { v: 1, id: request.id, type: "error", ok: false,
