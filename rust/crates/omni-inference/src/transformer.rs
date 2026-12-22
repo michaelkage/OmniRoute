@@ -47,6 +47,7 @@ impl TransformerDecoder {
         backend: Box<dyn ExecutionBackend>,
     ) -> Result<Self, InferenceError> {
         let config = model.config;
+        let mut tensor_shapes = model.tensor_shapes;
         let h = config.hidden_size;
         let i = config.intermediate_size;
         let v = config.vocab_size;
@@ -57,32 +58,32 @@ impl TransformerDecoder {
         let intermediate_hidden = i.checked_mul(h)
             .ok_or_else(|| InferenceError::InvalidModel("feed-forward dimensions overflow".into()))?;
         let expected = [
-            ("tok_embeddings.weight".to_string(), vocab_hidden),
-            ("norm.weight".to_string(), h),
-            ("output.weight".to_string(), vocab_hidden),
+            ("tok_embeddings.weight", vec![v, h]),
+            ("norm.weight", vec![h]),
+            ("output.weight", vec![v, h]),
         ];
-        for (name, size) in expected {
-            validate_tensor(&model.tensors, &name, size)?;
+        for (name, shape) in expected {
+            validate_tensor(&model.tensors, &tensor_shapes, name, &shape)?;
         }
-        let embeddings = take_tensor(&mut model.tensors, "tok_embeddings.weight", vocab_hidden)?;
-        let final_norm = take_tensor(&mut model.tensors, "norm.weight", h)?;
-        let output = take_tensor(&mut model.tensors, "output.weight", vocab_hidden)?;
+        let embeddings = take_tensor(&mut model.tensors, &mut tensor_shapes, "tok_embeddings.weight", &[v, h])?;
+        let final_norm = take_tensor(&mut model.tensors, &mut tensor_shapes, "norm.weight", &[h])?;
+        let output = take_tensor(&mut model.tensors, &mut tensor_shapes, "output.weight", &[v, h])?;
         let mut layers = Vec::with_capacity(config.num_layers);
         for layer in 0..config.num_layers {
             let prefix = format!("layers.{layer}.");
             layers.push(LayerWeights {
-                attention_norm: take_tensor(&mut model.tensors, &format!("{prefix}attention_norm.weight"), h)?,
-                wq: take_tensor(&mut model.tensors, &format!("{prefix}attention.wq.weight"), hidden_hidden)?,
-                wk: take_tensor(&mut model.tensors, &format!("{prefix}attention.wk.weight"), hidden_hidden)?,
-                wv: take_tensor(&mut model.tensors, &format!("{prefix}attention.wv.weight"), hidden_hidden)?,
-                wo: take_tensor(&mut model.tensors, &format!("{prefix}attention.wo.weight"), hidden_hidden)?,
-                ffn_norm: take_tensor(&mut model.tensors, &format!("{prefix}ffn_norm.weight"), h)?,
-                w1: take_tensor(&mut model.tensors, &format!("{prefix}feed_forward.w1.weight"), intermediate_hidden)?,
-                w2: take_tensor(&mut model.tensors, &format!("{prefix}feed_forward.w2.weight"), intermediate_hidden)?,
-                w3: take_tensor(&mut model.tensors, &format!("{prefix}feed_forward.w3.weight"), intermediate_hidden)?,
+                attention_norm: take_tensor(&mut model.tensors, &mut tensor_shapes, &format!("{prefix}attention_norm.weight"), &[h])?,
+                wq: take_tensor(&mut model.tensors, &mut tensor_shapes, &format!("{prefix}attention.wq.weight"), &[h, h])?,
+                wk: take_tensor(&mut model.tensors, &mut tensor_shapes, &format!("{prefix}attention.wk.weight"), &[h, h])?,
+                wv: take_tensor(&mut model.tensors, &mut tensor_shapes, &format!("{prefix}attention.wv.weight"), &[h, h])?,
+                wo: take_tensor(&mut model.tensors, &mut tensor_shapes, &format!("{prefix}attention.wo.weight"), &[h, h])?,
+                ffn_norm: take_tensor(&mut model.tensors, &mut tensor_shapes, &format!("{prefix}ffn_norm.weight"), &[h])?,
+                w1: take_tensor(&mut model.tensors, &mut tensor_shapes, &format!("{prefix}feed_forward.w1.weight"), &[i, h])?,
+                w2: take_tensor(&mut model.tensors, &mut tensor_shapes, &format!("{prefix}feed_forward.w2.weight"), &[h, i])?,
+                w3: take_tensor(&mut model.tensors, &mut tensor_shapes, &format!("{prefix}feed_forward.w3.weight"), &[i, h])?,
             });
         }
-        if !model.tensors.is_empty() {
+        if !model.tensors.is_empty() || !tensor_shapes.is_empty() {
             return Err(InferenceError::InvalidModel(format!(
                 "unrecognized tensors: {}", model.tensors.keys().cloned().collect::<Vec<_>>().join(", ")
             )));
@@ -207,7 +208,21 @@ impl TokenDecoder for TransformerDecoder {
     }
 }
 
-fn validate_tensor(tensors: &BTreeMap<String, Vec<f32>>, name: &str, expected: usize) -> Result<(), InferenceError> {
+fn validate_tensor(
+    tensors: &BTreeMap<String, Vec<f32>>,
+    shapes: &BTreeMap<String, Vec<usize>>,
+    name: &str,
+    expected_shape: &[usize],
+) -> Result<(), InferenceError> {
+    let actual_shape = shapes.get(name)
+        .ok_or_else(|| InferenceError::InvalidModel(format!("missing tensor shape {name}")))?;
+    if actual_shape != expected_shape {
+        return Err(InferenceError::InvalidModel(format!(
+            "tensor {name} shape mismatch: expected {expected_shape:?}, got {actual_shape:?}"
+        )));
+    }
+    let expected = expected_shape.iter().try_fold(1usize, |count, dimension| count.checked_mul(*dimension))
+        .ok_or_else(|| InferenceError::InvalidModel(format!("expected tensor shape {name} overflows")))?;
     match tensors.get(name) {
         Some(values) if values.len() == expected => Ok(()),
         Some(values) => Err(InferenceError::ShapeMismatch { expected, actual: values.len() }),
@@ -215,8 +230,14 @@ fn validate_tensor(tensors: &BTreeMap<String, Vec<f32>>, name: &str, expected: u
     }
 }
 
-fn take_tensor(tensors: &mut BTreeMap<String, Vec<f32>>, name: &str, expected: usize) -> Result<Vec<f32>, InferenceError> {
-    validate_tensor(tensors, name, expected)?;
+fn take_tensor(
+    tensors: &mut BTreeMap<String, Vec<f32>>,
+    shapes: &mut BTreeMap<String, Vec<usize>>,
+    name: &str,
+    expected_shape: &[usize],
+) -> Result<Vec<f32>, InferenceError> {
+    validate_tensor(tensors, shapes, name, expected_shape)?;
+    shapes.remove(name);
     tensors.remove(name).ok_or_else(|| InferenceError::InvalidModel(format!("missing tensor {name}")))
 }
 
