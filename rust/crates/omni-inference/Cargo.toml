@@ -8,13 +8,17 @@ rust-version.workspace = true
 [features]
 default = ["cpu"]
 cpu = []
-cuda = []
+cuda = ["dep:cudarc"]
 metal = []
 vulkan = []
 tracing = []
 
 [dependencies]
 omni-quant = { path = "../omni-quant" }
+omni-memory = { path = "../../omni-memory" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+cudarc = { version = "0.12", optional = true, default-features = false, features = ["std", "driver", "cuda-12000"] }
 
 [lints]
 workspace = true
