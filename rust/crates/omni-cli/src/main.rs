@@ -8,7 +8,7 @@ use omni_inference::{
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc::{self, SyncSender, TryRecvError};
 use std::sync::Arc;
 use std::thread;
@@ -87,6 +87,25 @@ impl EventSink for JsonEventSink {
     }
 }
 
+fn resolve_model_path(requested: &Path) -> Result<PathBuf, InferenceError> {
+    if requested.is_absolute() || requested.components().any(|part| {
+        matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_))
+    }) {
+        return Err(InferenceError::InvalidModel("model_path must be relative to OMNI_MODEL_DIR".into()));
+    }
+    let root = std::env::var_os("OMNI_MODEL_DIR")
+        .ok_or_else(|| InferenceError::InvalidModel("OMNI_MODEL_DIR is not configured".into()))?;
+    let root = std::fs::canonicalize(PathBuf::from(root))?;
+    let candidate = std::fs::canonicalize(root.join(requested))?;
+    if !candidate.starts_with(&root) {
+        return Err(InferenceError::InvalidModel("model_path resolves outside OMNI_MODEL_DIR".into()));
+    }
+    if !candidate.is_file() {
+        return Err(InferenceError::InvalidModel("model_path is not a regular file".into()));
+    }
+    Ok(candidate)
+}
+
 fn spawn_generation(
     request_id: String,
     model_path: PathBuf,
@@ -98,6 +117,7 @@ fn spawn_generation(
 ) {
     thread::spawn(move || {
         let result = (|| -> Result<(), InferenceError> {
+            let model_path = resolve_model_path(&model_path)?;
             let model = load_omni_model(&model_path, ModelLoadLimits::default())?;
             let config = model.config.clone();
             let registry = ArchitectureRegistry::new();
