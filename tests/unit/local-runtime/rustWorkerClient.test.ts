@@ -74,10 +74,7 @@ test("checks advertised operations and validates cancellation arguments", async 
 
   try {
     await client.start();
-    await assert.rejects(
-      client.request("generate"),
-      (error: unknown) => error instanceof RustWorkerError && error.code === "unsupported_operation",
-    );
+    assert.equal(client.capabilities?.operations.includes("generate"), true);
     await assert.rejects(client.request("cancel"), /target_id/);
 
     const response = await client.request("cancel", { target_id: "generation-1" });
