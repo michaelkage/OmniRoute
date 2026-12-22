@@ -102,10 +102,17 @@ pub trait ExecutionBackend: Send + Sync {
         output_features: usize,
         input_features: usize,
     ) -> Result<Vec<f32>, InferenceError> {
-        let expected = output_features.checked_mul(input_features)
+        let expected = output_features
+            .checked_mul(input_features)
             .ok_or_else(|| InferenceError::InvalidModel("linear dimensions overflow".into()))?;
-        if input_features == 0 || output_features == 0 || input.len() != input_features || weights.len() != expected {
-            return Err(InferenceError::InvalidModel("dense linear projection shape mismatch".into()));
+        if input_features == 0
+            || output_features == 0
+            || input.len() != input_features
+            || weights.len() != expected
+        {
+            return Err(InferenceError::InvalidModel(
+                "dense linear projection shape mismatch".into(),
+            ));
         }
         let mut output = vec![0.0_f32; output_features];
         for row in 0..output_features {
@@ -114,7 +121,9 @@ pub trait ExecutionBackend: Send + Sync {
                 sum += f64::from(weights[row * input_features + column]) * f64::from(input[column]);
             }
             if !sum.is_finite() || sum.abs() > f64::from(f32::MAX) {
-                return Err(InferenceError::InvalidModel("dense linear projection overflow".into()));
+                return Err(InferenceError::InvalidModel(
+                    "dense linear projection overflow".into(),
+                ));
             }
             output[row] = sum as f32;
         }
@@ -226,26 +235,39 @@ pub fn resolve_backend(request: DeviceRequest) -> Result<CpuBackend, InferenceEr
     }
 }
 
-
 /// Resolves a backend without changing the always-available CPU reference path.
 /// Accelerator variants are compiled only when their Cargo feature is enabled.
-pub fn resolve_execution_backend(request: DeviceRequest) -> Result<Box<dyn ExecutionBackend>, InferenceError> {
+pub fn resolve_execution_backend(
+    request: DeviceRequest,
+) -> Result<Box<dyn ExecutionBackend>, InferenceError> {
     match request {
         DeviceRequest::Auto | DeviceRequest::Cpu => Ok(Box::new(CpuBackend)),
         DeviceRequest::Cuda => {
             #[cfg(feature = "cuda")]
-            { Ok(Box::new(crate::CandleGpuBackend::cuda()?)) }
+            {
+                Ok(Box::new(crate::CandleGpuBackend::cuda()?))
+            }
             #[cfg(not(feature = "cuda"))]
-            { Err(InferenceError::BackendUnavailable("CUDA support was not compiled".into())) }
+            {
+                Err(InferenceError::BackendUnavailable(
+                    "CUDA support was not compiled".into(),
+                ))
+            }
         }
         DeviceRequest::Metal => {
             #[cfg(feature = "metal")]
-            { Ok(Box::new(crate::CandleGpuBackend::metal()?)) }
+            {
+                Ok(Box::new(crate::CandleGpuBackend::metal()?))
+            }
             #[cfg(not(feature = "metal"))]
-            { Err(InferenceError::BackendUnavailable("Metal support was not compiled".into())) }
+            {
+                Err(InferenceError::BackendUnavailable(
+                    "Metal support was not compiled".into(),
+                ))
+            }
         }
         DeviceRequest::Vulkan => Err(InferenceError::BackendUnavailable(
-            "Vulkan adapter is not implemented; use CPU, CUDA or Metal".into()
+            "Vulkan adapter is not implemented; use CPU, CUDA or Metal".into(),
         )),
     }
 }
