@@ -38,10 +38,12 @@ fn write_binary_fixture() -> Result<TempModel, Box<dyn std::error::Error>> {
         }));
     }
     let config_text = serde_json::to_string(&config)?;
-    let mut header = serde_json::to_vec(&json!({
-        "__metadata__": { "omni.config": config_text },
-        "tensors": descriptors
-    }))?;
+    let mut header_value = json!({ "__metadata__": { "omni.config": config_text } });
+    let header_object = header_value.as_object_mut().ok_or("header root must be an object")?;
+    for (name, descriptor) in descriptors {
+        header_object.insert(name, descriptor);
+    }
+    let mut header = serde_json::to_vec(&header_value)?;
     // Safetensors headers are padded with spaces to an 8-byte boundary.
     while header.len() % 8 != 0 { header.push(b' '); }
     let header_len = u64::try_from(header.len())?;
