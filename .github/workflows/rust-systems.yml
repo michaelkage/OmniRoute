@@ -50,3 +50,20 @@ jobs:
           node-version: "24"
       - name: Test Node-to-Rust transport and process lifecycle
         run: npx --yes tsx@4.23.13 --test tests/unit/local-runtime/*.test.ts
+
+  metal:
+    # Candle's Metal backend requires Apple's SDK/toolchain and cannot be
+    # meaningfully compiled on the portable Linux runner.
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+      - name: Compile Metal inference backend
+        run: cargo check --manifest-path rust/Cargo.toml -p omni-inference --features metal
+      - name: Run inference tests with Metal feature enabled
+        run: cargo test --manifest-path rust/Cargo.toml -p omni-inference --features metal
