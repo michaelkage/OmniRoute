@@ -50,30 +50,35 @@ impl TransformerDecoder {
         let h = config.hidden_size;
         let i = config.intermediate_size;
         let v = config.vocab_size;
+        let vocab_hidden = v.checked_mul(h)
+            .ok_or_else(|| InferenceError::InvalidModel("vocabulary embedding dimensions overflow".into()))?;
+        let hidden_hidden = h.checked_mul(h)
+            .ok_or_else(|| InferenceError::InvalidModel("attention dimensions overflow".into()))?;
+        let intermediate_hidden = i.checked_mul(h)
+            .ok_or_else(|| InferenceError::InvalidModel("feed-forward dimensions overflow".into()))?;
         let expected = [
-            ("tok_embeddings.weight".to_string(), v.checked_mul(h)),
-            ("norm.weight".to_string(), Some(h)),
-            ("output.weight".to_string(), v.checked_mul(h)),
+            ("tok_embeddings.weight".to_string(), vocab_hidden),
+            ("norm.weight".to_string(), h),
+            ("output.weight".to_string(), vocab_hidden),
         ];
         for (name, size) in expected {
-            let size = size.ok_or_else(|| InferenceError::InvalidModel("model tensor dimension overflow".into()))?;
             validate_tensor(&model.tensors, &name, size)?;
         }
-        let embeddings = take_tensor(&mut model.tensors, "tok_embeddings.weight", v * h)?;
+        let embeddings = take_tensor(&mut model.tensors, "tok_embeddings.weight", vocab_hidden)?;
         let final_norm = take_tensor(&mut model.tensors, "norm.weight", h)?;
-        let output = take_tensor(&mut model.tensors, "output.weight", v * h)?;
+        let output = take_tensor(&mut model.tensors, "output.weight", vocab_hidden)?;
         let mut layers = Vec::with_capacity(config.num_layers);
         for layer in 0..config.num_layers {
             let prefix = format!("layers.{layer}.");
             layers.push(LayerWeights {
                 attention_norm: take_tensor(&mut model.tensors, &format!("{prefix}attention_norm.weight"), h)?,
-                wq: take_tensor(&mut model.tensors, &format!("{prefix}attention.wq.weight"), h * h)?,
+                wq: take_tensor(&mut model.tensors, &format!("{prefix}attention.wq.weight"), hidden_hidden)?,
                 wk: take_tensor(&mut model.tensors, &format!("{prefix}attention.wk.weight"), h * h)?,
                 wv: take_tensor(&mut model.tensors, &format!("{prefix}attention.wv.weight"), h * h)?,
                 wo: take_tensor(&mut model.tensors, &format!("{prefix}attention.wo.weight"), h * h)?,
                 ffn_norm: take_tensor(&mut model.tensors, &format!("{prefix}ffn_norm.weight"), h)?,
-                w1: take_tensor(&mut model.tensors, &format!("{prefix}feed_forward.w1.weight"), i * h)?,
-                w2: take_tensor(&mut model.tensors, &format!("{prefix}feed_forward.w2.weight"), h * i)?,
+                w1: take_tensor(&mut model.tensors, &format!("{prefix}feed_forward.w1.weight"), intermediate_hidden)?,
+                w2: take_tensor(&mut model.tensors, &format!("{prefix}feed_forward.w2.weight"), intermediate_hidden)?,
                 w3: take_tensor(&mut model.tensors, &format!("{prefix}feed_forward.w3.weight"), i * h)?,
             });
         }
@@ -144,8 +149,7 @@ impl TransformerDecoder {
             }
 
             let mut next_states = Vec::with_capacity(sequence);
-            for position in 0..sequence {
-                let query = &queries[position];
+            for (position, query) in queries.iter().enumerate() {
                 let mut attended = vec![0.0_f32; h];
                 let mut cache = self.kv.lock().map_err(|_| InferenceError::InvalidModel("KV cache lock poisoned".into()))?;
                 for head in 0..heads {
