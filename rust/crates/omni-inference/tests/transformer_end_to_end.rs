@@ -74,7 +74,7 @@ fn tiny_model_loads_dispatches_tokenizes_and_generates() -> Result<(), Box<dyn s
 #[test]
 fn parser_rejects_file_larger_than_configured_budget() -> Result<(), Box<dyn std::error::Error>> {
     let fixture = write_binary_fixture()?;
-    let result = load_omni_model(
+    let result = load_safetensors_model(
         &fixture.0,
         ModelLoadLimits { max_file_bytes: 64, ..ModelLoadLimits::default() },
     );
