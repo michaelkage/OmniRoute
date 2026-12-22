@@ -17,6 +17,7 @@ use std::time::Duration;
 const PROTOCOL_VERSION: u64 = 1;
 const MAX_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_GENERATION_TOKENS: usize = 4096;
+const MAX_ACTIVE_GENERATIONS: usize = 1;
 
 fn write_frame(output: &mut impl Write, frame: Value) -> io::Result<()> {
     let encoded = serde_json::to_vec(&frame)
@@ -259,6 +260,13 @@ fn worker() -> io::Result<()> {
                         }))?;
                     }
                     "generate" => {
+                        if active.len() >= MAX_ACTIVE_GENERATIONS {
+                            write_frame(&mut output, json!({
+                                "v": 1, "id": id, "type": "error", "ok": false,
+                                "error": { "code": "worker_busy", "message": "the worker already has an active generation" }
+                            }))?;
+                            continue;
+                        }
                         if active.contains_key(&id) {
                             write_frame(&mut output, json!({
                                 "v": 1, "id": id, "type": "error", "ok": false,
