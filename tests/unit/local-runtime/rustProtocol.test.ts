@@ -57,7 +57,7 @@ test("decodes streamed token and terminal generation frames", () => {
     JSON.stringify({ v: 1, id: "gen-1", type: "token", ok: true, token_id: 65, text: "A" }),
     JSON.stringify({ v: 1, id: "gen-1", type: "done", ok: true }),
     "",
-  ].join("\\n"), "utf8"));
+  ].join("\n"), "utf8"));
   assert.equal(frames.length, 2);
   assert.equal(frames[0]?.type, "token");
   assert.equal(frames[1]?.type, "done");
