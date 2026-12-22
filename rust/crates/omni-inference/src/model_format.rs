@@ -9,6 +9,8 @@ pub const DEFAULT_MAX_TENSOR_ELEMENTS: usize = 64 * 1024 * 1024;
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelConfig {
     pub architecture: String,
+    #[serde(default = "default_tokenizer_id")]
+    pub tokenizer_id: String,
     pub vocab_size: usize,
     pub hidden_size: usize,
     pub intermediate_size: usize,
@@ -22,6 +24,7 @@ pub struct ModelConfig {
 }
 
 fn default_rope_theta() -> f32 { 10_000.0 }
+fn default_tokenizer_id() -> String { "byte".to_string() }
 
 #[derive(Debug, Deserialize)]
 struct ModelDocument {
@@ -93,6 +96,9 @@ pub fn load_omni_model(path: &Path, limits: ModelLoadLimits) -> Result<LoadedMod
 fn validate_config(config: &ModelConfig) -> Result<(), InferenceError> {
     if !matches!(config.architecture.as_str(), "omni_transformer" | "llama") {
         return Err(InferenceError::InvalidModel(format!("unsupported architecture: {}", config.architecture)));
+    }
+    if config.tokenizer_id.trim().is_empty() {
+        return Err(InferenceError::InvalidModel("tokenizer_id must not be empty".into()));
     }
     if config.vocab_size < 2 || config.hidden_size == 0 || config.intermediate_size == 0
         || config.num_heads == 0 || config.num_layers == 0 || config.max_sequence_length == 0
