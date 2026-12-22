@@ -22,6 +22,7 @@ fn binary_fixture(no_eos: bool) -> Result<TempModel, Box<dyn std::error::Error>>
     let mut config = fixture.get("config").ok_or("fixture config missing")?.clone();
     if no_eos { config["eos_token_id"] = Value::Null; }
     let source = fixture.get("tensors").and_then(Value::as_object).ok_or("fixture tensors missing")?;
+    let shapes = fixture.get("shapes").and_then(Value::as_object).ok_or("fixture tensor shapes missing")?;
     let mut descriptors = BTreeMap::new();
     let mut payload = Vec::new();
     for (name, values) in source {
@@ -33,7 +34,7 @@ fn binary_fixture(no_eos: bool) -> Result<TempModel, Box<dyn std::error::Error>>
         }
         descriptors.insert(name.clone(), json!({
             "dtype": "F32",
-            "shape": [values.len()],
+            "shape": shapes.get(name).ok_or("fixture tensor shape missing")?,
             "data_offsets": [offset, payload.len() as u64]
         }));
     }
