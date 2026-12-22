@@ -1,5 +1,5 @@
 use omni_inference::{
-    load_omni_model, resolve_execution_backend, ArchitectureRegistry,
+    load_safetensors_model, resolve_execution_backend, ArchitectureRegistry,
     AutoregressiveGreedyGenerator, BackendKind, ByteTokenizer, CancellationToken, CpuBackend,
     DeviceRequest, EventSink, ExecutionBackend, GenerationConfig, GenerationEvent, InferenceError,
     ModelLoadLimits, Tokenizer, TokenizerRegistry,
@@ -142,7 +142,7 @@ fn spawn_generation(
     thread::spawn(move || {
         let result = (|| -> Result<(), InferenceError> {
             let model_path = resolve_model_path(&model_path)?;
-            let model = load_omni_model(&model_path, ModelLoadLimits::default())?;
+            let model = load_safetensors_model(&model_path, ModelLoadLimits::default())?;
             let config = model.config.clone();
             let registry = ArchitectureRegistry::new();
             let device = match backend_name.as_str() {
