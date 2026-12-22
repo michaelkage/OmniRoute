@@ -196,3 +196,27 @@ pub fn resolve_backend(request: DeviceRequest) -> Result<CpuBackend, InferenceEr
         )),
     }
 }
+
+
+/// Resolves a backend without changing the always-available CPU reference path.
+/// Accelerator variants are compiled only when their Cargo feature is enabled.
+pub fn resolve_execution_backend(request: DeviceRequest) -> Result<Box<dyn ExecutionBackend>, InferenceError> {
+    match request {
+        DeviceRequest::Auto | DeviceRequest::Cpu => Ok(Box::new(CpuBackend)),
+        DeviceRequest::Cuda => {
+            #[cfg(feature = "cuda")]
+            { Ok(Box::new(crate::CandleGpuBackend::cuda()?)) }
+            #[cfg(not(feature = "cuda"))]
+            { Err(InferenceError::BackendUnavailable("CUDA support was not compiled".into())) }
+        }
+        DeviceRequest::Metal => {
+            #[cfg(feature = "metal")]
+            { Ok(Box::new(crate::CandleGpuBackend::metal()?)) }
+            #[cfg(not(feature = "metal"))]
+            { Err(InferenceError::BackendUnavailable("Metal support was not compiled".into())) }
+        }
+        DeviceRequest::Vulkan => Err(InferenceError::BackendUnavailable(
+            "Vulkan adapter is not implemented; use CPU, CUDA or Metal".into()
+        )),
+    }
+}
