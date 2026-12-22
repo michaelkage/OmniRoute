@@ -5,41 +5,29 @@
 use crate::{BackendCapabilities, BackendKind, ExecutionBackend, InferenceError, Tensor};
 use candle_core::{Device, Tensor as CandleTensor};
 use omni_quant::PackedTensor;
+use std::sync::Arc;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct CandleGpuBackend {
     kind: BackendKind,
+    device: Arc<Device>,
 }
 
 impl CandleGpuBackend {
     #[cfg(feature = "cuda")]
     pub fn cuda() -> Result<Self, InferenceError> {
-        Device::new_cuda(0).map_err(|error| InferenceError::BackendUnavailable(format!("CUDA device 0 unavailable: {error}")))?;
-        Ok(Self { kind: BackendKind::Cuda })
+        let device = Device::new_cuda(0).map_err(|error| InferenceError::BackendUnavailable(format!("CUDA device 0 unavailable: {error}")))?;
+        Ok(Self { kind: BackendKind::Cuda, device: Arc::new(device) })
     }
 
     #[cfg(feature = "metal")]
     pub fn metal() -> Result<Self, InferenceError> {
-        Device::new_metal(0).map_err(|error| InferenceError::BackendUnavailable(format!("Metal device 0 unavailable: {error}")))?;
-        Ok(Self { kind: BackendKind::Metal })
+        let device = Device::new_metal(0).map_err(|error| InferenceError::BackendUnavailable(format!("Metal device 0 unavailable: {error}")))?;
+        Ok(Self { kind: BackendKind::Metal, device: Arc::new(device) })
     }
 
-    fn device(&self) -> Result<Device, InferenceError> {
-        match self.kind {
-            BackendKind::Cuda => {
-                #[cfg(feature = "cuda")]
-                { Device::new_cuda(0).map_err(|error| InferenceError::BackendUnavailable(format!("CUDA device unavailable: {error}"))) }
-                #[cfg(not(feature = "cuda"))]
-                { Err(InferenceError::BackendUnavailable("CUDA support was not compiled".into())) }
-            }
-            BackendKind::Metal => {
-                #[cfg(feature = "metal")]
-                { Device::new_metal(0).map_err(|error| InferenceError::BackendUnavailable(format!("Metal device unavailable: {error}"))) }
-                #[cfg(not(feature = "metal"))]
-                { Err(InferenceError::BackendUnavailable("Metal support was not compiled".into())) }
-            }
-            _ => Err(InferenceError::BackendUnavailable("requested backend is not a Candle GPU device".into())),
-        }
+    fn device(&self) -> &Device {
+        self.device.as_ref()
     }
 }
 
@@ -82,7 +70,7 @@ impl ExecutionBackend for CandleGpuBackend {
             dense_weights.push(signed as f32 * weights.scale);
         }
 
-        let device = self.device()?;
+        let device = self.device();
         let lhs = CandleTensor::from_vec(input.values.clone(), (batch, input_features), &device)
             .map_err(|error| InferenceError::BackendUnavailable(format!("GPU input upload failed: {error}")))?;
         let rhs = CandleTensor::from_vec(dense_weights, (output_features, input_features), &device)
