@@ -14,11 +14,11 @@ mod tokenizer;
 mod transformer;
 
 #[cfg(any(feature = "cuda", feature = "metal"))]
-pub use gpu::{resolve_execution_backend, CandleGpuBackend};
+pub use gpu::CandleGpuBackend;
 pub use architecture::{ArchitectureRegistry, DecoderFactory};
 pub use autoregressive::{AutoregressiveGreedyGenerator, TokenDecoder};
 pub use backend::{
-    resolve_backend, BackendCapabilities, BackendKind, CpuBackend, DeviceRequest, ExecutionBackend,
+    resolve_backend, resolve_execution_backend, BackendCapabilities, BackendKind, CpuBackend, DeviceRequest, ExecutionBackend,
     Tensor,
 };
 pub use model::{
