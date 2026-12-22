@@ -73,7 +73,7 @@ impl ExecutionBackend for CandleGpuBackend {
         let device = self.device();
         let lhs = CandleTensor::from_vec(input.values.clone(), (batch, input_features), device)
             .map_err(|error| InferenceError::BackendUnavailable(format!("GPU input upload failed: {error}")))?;
-        let rhs = CandleTensor::from_vec(dense_weights, (output_features, input_features), &device)
+        let rhs = CandleTensor::from_vec(dense_weights, (output_features, input_features), device)
             .map_err(|error| InferenceError::BackendUnavailable(format!("GPU weight upload failed: {error}")))?;
         let rhs_transposed = rhs.t()
             .map_err(|error| InferenceError::BackendUnavailable(format!("GPU weight transpose failed: {error}")))?;
