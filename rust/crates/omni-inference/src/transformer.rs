@@ -122,11 +122,8 @@ impl TransformerDecoder {
                     let v = linear(&layer.wv, h, h, &normalized)?;
                     apply_rope(&mut q, position, heads, head_dim, self.config.rope_theta);
                     apply_rope(&mut k, position, heads, head_dim, self.config.rope_theta);
-                    let mut packed = Vec::with_capacity(h * 2);
-                    packed.extend_from_slice(&k);
-                    packed.extend_from_slice(&v);
                     let position_u32 = u32::try_from(position).map_err(|_| InferenceError::InvalidModel("position exceeds u32".into()))?;
-                    cache.insert(layer_sequence, position_u32, packed, Vec::new())
+                    cache.insert(layer_sequence, position_u32, k, v)
                         .map_err(|error| InferenceError::InvalidModel(format!("KV cache insert failed: {error}")))?;
                     queries.push(q);
                 }
@@ -147,8 +144,7 @@ impl TransformerDecoder {
                         let entry = cache.get(layer_sequence, past_u32)
                             .ok_or_else(|| InferenceError::InvalidModel("KV cache entry disappeared".into()))?;
                         let key = &entry.key[head * head_dim..(head + 1) * head_dim];
-                        let value_offset = h + head * head_dim;
-                        let value = &entry.key[value_offset..value_offset + head_dim];
+                        let value = &entry.value[head * head_dim..(head + 1) * head_dim];
                         let score = dot(q, key) / (head_dim as f32).sqrt();
                         scores.push(score);
                         values.push(value.to_vec());
