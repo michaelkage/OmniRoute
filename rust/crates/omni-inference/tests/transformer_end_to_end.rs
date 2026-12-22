@@ -3,9 +3,55 @@ use omni_inference::{
     CancellationToken, EventSink, GenerationConfig, GenerationEvent, InferenceError,
     ModelLoadLimits, TokenizerRegistry,
 };
-use std::path::Path;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tiny-transformer.omni.json");
+const FIXTURE: &str = include_str!("fixtures/tiny-transformer.omni.json");
+static NEXT_FILE: AtomicU64 = AtomicU64::new(1);
+
+struct TempModel(PathBuf);
+impl Drop for TempModel {
+    fn drop(&mut self) { let _ = fs::remove_file(&self.0); }
+}
+
+fn write_binary_fixture() -> Result<TempModel, Box<dyn std::error::Error>> {
+    let fixture: Value = serde_json::from_str(FIXTURE)?;
+    let config = fixture.get("config").ok_or("fixture config missing")?.clone();
+    let source_tensors = fixture.get("tensors").and_then(Value::as_object).ok_or("fixture tensors missing")?;
+    let mut descriptors = BTreeMap::new();
+    let mut payload = Vec::new();
+    for (name, values) in source_tensors {
+        let values = values.as_array().ok_or("fixture tensor must be an array")?;
+        let offset = payload.len() as u64;
+        for value in values {
+            let scalar = value.as_f64().ok_or("fixture tensor value must be numeric")? as f32;
+            payload.extend_from_slice(&scalar.to_le_bytes());
+        }
+        descriptors.insert(name.clone(), json!({ "shape": [values.len()], "offset": offset }));
+    }
+    let manifest = serde_json::to_vec(&json!({
+        "format": "OMNI-TENSOR-1",
+        "config": config,
+        "tensors": descriptors
+    }))?;
+    let manifest_len = u32::try_from(manifest.len())?;
+    let path = std::env::temp_dir().join(format!(
+        "omni-transformer-fixture-{}-{}.omni",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut file = fs::File::create(&path)?;
+    file.write_all(b"OMNIMDL1")?;
+    file.write_all(&manifest_len.to_le_bytes())?;
+    file.write_all(&manifest)?;
+    file.write_all(&payload)?;
+    file.sync_all()?;
+    Ok(TempModel(path))
+}
 
 struct Events(Vec<GenerationEvent>);
 impl EventSink for Events {
@@ -17,7 +63,8 @@ impl EventSink for Events {
 
 #[test]
 fn tiny_model_loads_dispatches_tokenizes_and_generates() -> Result<(), Box<dyn std::error::Error>> {
-    let model = load_omni_model(Path::new(FIXTURE), ModelLoadLimits::default())?;
+    let fixture = write_binary_fixture()?;
+    let model = load_omni_model(&fixture.0, ModelLoadLimits::default())?;
     assert_eq!(model.config.architecture, "llama");
 
     let registry = ArchitectureRegistry::new();
@@ -50,12 +97,14 @@ fn tiny_model_loads_dispatches_tokenizes_and_generates() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn parser_rejects_file_larger_than_configured_budget() {
+fn parser_rejects_file_larger_than_configured_budget() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = write_binary_fixture()?;
     let result = load_omni_model(
-        Path::new(FIXTURE),
+        &fixture.0,
         ModelLoadLimits { max_file_bytes: 64, ..ModelLoadLimits::default() },
     );
     assert!(matches!(result, Err(InferenceError::ModelTooLarge { .. })));
+    Ok(())
 }
 
 #[test]
