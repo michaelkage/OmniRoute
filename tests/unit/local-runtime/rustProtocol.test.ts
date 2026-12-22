@@ -49,3 +49,23 @@ test("accepts a correctly shaped worker error response", () => {
   assert.equal(response.ok, false);
   assert.equal(response.error?.code, "unsupported_operation");
 });
+
+
+test("decodes streamed token and terminal generation frames", () => {
+  const decoder = new RustWorkerFrameDecoder();
+  const frames = decoder.push(Buffer.from([
+    JSON.stringify({ v: 1, id: "gen-1", type: "token", ok: true, token_id: 65, text: "A" }),
+    JSON.stringify({ v: 1, id: "gen-1", type: "done", ok: true }),
+    "",
+  ].join("\\n"), "utf8"));
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0]?.type, "token");
+  assert.equal(frames[1]?.type, "done");
+  decoder.finish();
+});
+
+test("rejects malformed streamed token frames", () => {
+  assert.throws(() => decodeRustWorkerResponse(
+    JSON.stringify({ v: 1, id: "gen-1", type: "token", ok: true, token_id: -1, text: "A" }),
+  ), /token frame is invalid/);
+});
