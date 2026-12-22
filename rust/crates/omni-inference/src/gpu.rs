@@ -2,7 +2,7 @@
 //! forward call and matmul is executed on the selected accelerator. The CPU
 //! backend remains the zero-dependency reference and is always available.
 
-use crate::{BackendCapabilities, BackendKind, DeviceRequest, ExecutionBackend, InferenceError, Tensor};
+use crate::{BackendCapabilities, BackendKind, ExecutionBackend, InferenceError, Tensor};
 use candle_core::{Device, Tensor as CandleTensor};
 use omni_quant::PackedTensor;
 
@@ -99,21 +99,3 @@ impl ExecutionBackend for CandleGpuBackend {
     }
 }
 
-pub fn resolve_execution_backend(request: DeviceRequest) -> Result<Box<dyn ExecutionBackend>, InferenceError> {
-    match request {
-        DeviceRequest::Auto | DeviceRequest::Cpu => Ok(Box::new(crate::CpuBackend)),
-        DeviceRequest::Cuda => {
-            #[cfg(feature = "cuda")]
-            { Ok(Box::new(CandleGpuBackend::cuda()?)) }
-            #[cfg(not(feature = "cuda"))]
-            { Err(InferenceError::BackendUnavailable("CUDA support was not compiled".into())) }
-        }
-        DeviceRequest::Metal => {
-            #[cfg(feature = "metal")]
-            { Ok(Box::new(CandleGpuBackend::metal()?)) }
-            #[cfg(not(feature = "metal"))]
-            { Err(InferenceError::BackendUnavailable("Metal support was not compiled".into())) }
-        }
-        DeviceRequest::Vulkan => Err(InferenceError::BackendUnavailable("Vulkan adapter is not implemented; use CPU, CUDA or Metal".into())),
-    }
-}
