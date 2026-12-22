@@ -30,7 +30,11 @@ fn binary_fixture(no_eos: bool) -> Result<TempModel, Box<dyn std::error::Error>>
             let scalar = value.as_f64().ok_or("fixture value must be numeric")? as f32;
             payload.extend_from_slice(&scalar.to_le_bytes());
         }
-        descriptors.insert(name.clone(), json!({ "shape": [values.len()], "offset": offset }));
+        descriptors.insert(name.clone(), json!({
+            "dtype": "F32",
+            "shape": [values.len()],
+            "data_offsets": [offset, payload.len() as u64]
+        }));
     }
     let config_text = serde_json::to_string(&config)?;
     let mut header_value = json!({ "__metadata__": { "omni.config": config_text } });
