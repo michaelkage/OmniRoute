@@ -51,11 +51,11 @@ impl TransformerDecoder {
         let h = config.hidden_size;
         let i = config.intermediate_size;
         let v = config.vocab_size;
-        let vocab_hidden = v.checked_mul(h)
+        let _vocab_hidden = v.checked_mul(h)
             .ok_or_else(|| InferenceError::InvalidModel("vocabulary embedding dimensions overflow".into()))?;
-        let hidden_hidden = h.checked_mul(h)
+        let _hidden_hidden = h.checked_mul(h)
             .ok_or_else(|| InferenceError::InvalidModel("attention dimensions overflow".into()))?;
-        let intermediate_hidden = i.checked_mul(h)
+        let _intermediate_hidden = i.checked_mul(h)
             .ok_or_else(|| InferenceError::InvalidModel("feed-forward dimensions overflow".into()))?;
         let expected = [
             ("tok_embeddings.weight", vec![v, h]),
