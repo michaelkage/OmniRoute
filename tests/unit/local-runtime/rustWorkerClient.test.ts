@@ -12,13 +12,18 @@ input.on("line", (line) => {
     response = { v: 1, id: request.id, type: "result", ok: true, result: { status: "ready" } };
   } else if (request.op === "capabilities") {
     response = { v: 1, id: request.id, type: "result", ok: true, result: {
-      backend: process.env.API_KEY || "cpu", supports_i4: true, supports_streaming: false,
-      operations: ["ping", "capabilities", "cancel"]
+      backend: process.env.API_KEY || "cpu", supports_i4: true, supports_streaming: true,
+      operations: ["ping", "capabilities", "cancel", "generate"]
     } };
   } else if (request.op === "cancel") {
     response = { v: 1, id: request.id, type: "result", ok: true, result: {
-      target_id: request.target_id, cancelled: false, state: "idle"
+      target_id: request.target_id, cancelled: false
     } };
+  } else if (request.op === "generate") {
+    process.stdout.write(JSON.stringify({
+      v: 1, id: request.id, type: "token", ok: true, token_id: 65, text: "A"
+    }) + "\\\\n");
+    response = { v: 1, id: request.id, type: "done", ok: true };
   } else {
     response = { v: 1, id: request.id, type: "error", ok: false,
       error: { code: "unsupported_operation", message: "unsupported" } };
@@ -38,7 +43,8 @@ test("starts worker only after ping and capability handshake", async () => {
     const capabilities = await client.start();
     assert.equal(capabilities.backend, "cpu");
     assert.equal(capabilities.supports_i4, true);
-    assert.deepEqual(capabilities.operations, ["ping", "capabilities", "cancel"]);
+    assert.equal(capabilities.supports_streaming, true);
+    assert.deepEqual(capabilities.operations, ["ping", "capabilities", "cancel", "generate"]);
     assert.equal(client.isRunning, true);
   } finally {
     client.stop();
@@ -148,4 +154,26 @@ test("fails closed when the worker emits an uncorrelated response id", async () 
     client.start(),
     (error: unknown) => error instanceof RustWorkerError && error.code === "worker_protocol_error",
   );
+});
+
+
+test("streams token events and resolves only after the terminal frame", async () => {
+  const client = new RustWorkerClient({
+    executable: process.execPath,
+    args: ["-e", fakeWorker],
+  });
+  try {
+    await client.start();
+    const tokens: number[] = [];
+    const generation = client.generate(
+      { model_path: "tiny.safetensors", prompt: "A" },
+      (event) => tokens.push(event.token_id),
+    );
+    assert.match(generation.requestId, /^node-/);
+    const terminal = await generation.completion;
+    assert.deepEqual(tokens, [65]);
+    assert.equal(terminal.type, "done");
+  } finally {
+    client.stop();
+  }
 });
