@@ -91,6 +91,35 @@ impl Tensor {
 pub trait ExecutionBackend: Send + Sync {
     fn capabilities(&self) -> BackendCapabilities;
     fn forward(&self, input: &Tensor, weights: &PackedTensor) -> Result<Tensor, InferenceError>;
+
+    /// Dense f32 projection used by the transformer reference decoder. The
+    /// default is a deterministic CPU implementation; accelerator backends
+    /// override it to execute the projection on-device.
+    fn linear_f32(
+        &self,
+        input: &[f32],
+        weights: &[f32],
+        output_features: usize,
+        input_features: usize,
+    ) -> Result<Vec<f32>, InferenceError> {
+        let expected = output_features.checked_mul(input_features)
+            .ok_or_else(|| InferenceError::InvalidModel("linear dimensions overflow".into()))?;
+        if input_features == 0 || output_features == 0 || input.len() != input_features || weights.len() != expected {
+            return Err(InferenceError::InvalidModel("dense linear projection shape mismatch".into()));
+        }
+        let mut output = vec![0.0_f32; output_features];
+        for row in 0..output_features {
+            let mut sum = 0.0_f64;
+            for column in 0..input_features {
+                sum += f64::from(weights[row * input_features + column]) * f64::from(input[column]);
+            }
+            if !sum.is_finite() || sum.abs() > f64::from(f32::MAX) {
+                return Err(InferenceError::InvalidModel("dense linear projection overflow".into()));
+            }
+            output[row] = sum as f32;
+        }
+        Ok(output)
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy)]
