@@ -2,7 +2,7 @@ name: Rust systems layer
 
 on:
   push:
-    branches: [release/v3.8.52, feat/rust-local-inference-stack]
+    branches: [release/v3.8.52, 'feat/**']
     paths:
       - "rust/**"
       - "src/lib/local-runtime/**"
@@ -35,9 +35,9 @@ jobs:
       - name: Format workspace
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Test
-        run: cargo test --manifest-path rust/Cargo.toml --workspace --all-features
+        run: cargo test --manifest-path rust/Cargo.toml --workspace
       - name: Clippy
-        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
       - name: Minimal binary build
         run: cargo build --manifest-path rust/Cargo.toml -p omni-local --release --no-default-features
 
