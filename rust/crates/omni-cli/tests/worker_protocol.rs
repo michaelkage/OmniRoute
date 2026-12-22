@@ -154,3 +154,24 @@ fn worker_rejects_oversized_frames_without_buffering_the_whole_input() -> Result
     assert_eq!(frames[0]["error"]["code"], "frame_too_large");
     Ok(())
 }
+
+
+#[test]
+fn worker_rejects_model_paths_outside_configured_directory() -> Result<(), Box<dyn std::error::Error>> {
+    let model = binary_fixture(false)?;
+    let mut child = spawn_worker(model.0.parent())?;
+    let request = json!({
+        "v": 1, "id": "path-traversal", "op": "generate",
+        "model_path": "../outside.safetensors", "prompt": "A", "max_tokens": 1
+    });
+    child.stdin.as_mut().ok_or("worker stdin unavailable")?
+        .write_all(format!("{}\\n", serde_json::to_string(&request)?).as_bytes())?;
+    drop(child.stdin.take());
+    let frames = collect(&mut child)?;
+    assert!(frames.iter().any(|frame| {
+        frame["id"] == "path-traversal"
+            && frame["type"] == "error"
+            && frame["error"]["message"].as_str().is_some_and(|message| message.contains("relative to OMNI_MODEL_DIR"))
+    }));
+    Ok(())
+}
