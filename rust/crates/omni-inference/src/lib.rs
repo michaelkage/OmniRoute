@@ -26,7 +26,7 @@ pub use model::{
     DEFAULT_MAX_MODEL_BYTES,
 };
 pub use model_reader::{FileModelReader, TensorDescriptor};
-pub use model_format::{load_omni_model, LoadedModel, ModelConfig, ModelLoadLimits, OMNI_MODEL_MAGIC};
+pub use model_format::{load_omni_model, load_safetensors_model, LoadedModel, ModelConfig, ModelLoadLimits, SAFETENSORS_CONFIG_METADATA_KEY};
 pub use tokenizer::{ByteTokenizer, TokenizerRegistry};
 pub use transformer::TransformerDecoder;
 pub use stream::{
