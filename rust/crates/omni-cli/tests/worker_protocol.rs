@@ -2,6 +2,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -58,13 +59,21 @@ fn binary_fixture(no_eos: bool) -> Result<TempModel, Box<dyn std::error::Error>>
     Ok(TempModel(path))
 }
 
-fn spawn_worker() -> Result<std::process::Child, Box<dyn std::error::Error>> {
-    Ok(Command::new(env!("CARGO_BIN_EXE_omni-local"))
-        .arg("worker")
+fn spawn_worker(model_dir: Option<&Path>) -> Result<std::process::Child, Box<dyn std::error::Error>> {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_omni-local"));
+    command.arg("worker")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?)
+        .stderr(Stdio::null());
+    if let Some(directory) = model_dir {
+        command.env("OMNI_MODEL_DIR", directory);
+    }
+    Ok(command.spawn()?)
+}
+
+fn model_name(model: &TempModel) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(model.0.file_name().ok_or("fixture filename missing")?
+        .to_str().ok_or("fixture filename is not UTF-8")?.to_owned())
 }
 
 fn collect(child: &mut std::process::Child) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
@@ -77,7 +86,7 @@ fn collect(child: &mut std::process::Child) -> Result<Vec<Value>, Box<dyn std::e
 
 #[test]
 fn worker_answers_ping_and_capabilities() -> Result<(), Box<dyn std::error::Error>> {
-    let mut child = spawn_worker()?;
+    let mut child = spawn_worker(None)?;
     {
         let input = child.stdin.as_mut().ok_or("worker stdin unavailable")?;
         input.write_all(b"{\"v\":1,\"id\":\"p1\",\"op\":\"ping\"}\n")?;
@@ -96,10 +105,11 @@ fn worker_answers_ping_and_capabilities() -> Result<(), Box<dyn std::error::Erro
 #[test]
 fn worker_streams_real_transformer_tokens_and_completion() -> Result<(), Box<dyn std::error::Error>> {
     let model = binary_fixture(false)?;
-    let mut child = spawn_worker()?;
+    let filename = model_name(&model)?;
+    let mut child = spawn_worker(model.0.parent())?;
     let request = json!({
         "v": 1, "id": "generation-1", "op": "generate",
-        "model_path": model.0, "prompt": "A", "max_tokens": 8
+        "model_path": filename, "prompt": "A", "max_tokens": 8
     });
     child.stdin.as_mut().ok_or("worker stdin unavailable")?
         .write_all(format!("{}\n", serde_json::to_string(&request)?).as_bytes())?;
@@ -113,10 +123,11 @@ fn worker_streams_real_transformer_tokens_and_completion() -> Result<(), Box<dyn
 #[test]
 fn worker_cancel_operation_signals_active_generation() -> Result<(), Box<dyn std::error::Error>> {
     let model = binary_fixture(true)?;
-    let mut child = spawn_worker()?;
+    let filename = model_name(&model)?;
+    let mut child = spawn_worker(model.0.parent())?;
     let generate = json!({
         "v": 1, "id": "generation-cancel", "op": "generate",
-        "model_path": model.0, "prompt": "A", "max_tokens": 4096
+        "model_path": filename, "prompt": "A", "max_tokens": 4096
     });
     let cancel = json!({
         "v": 1, "id": "cancel-1", "op": "cancel", "target_id": "generation-cancel"
