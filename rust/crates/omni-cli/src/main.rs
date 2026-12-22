@@ -2,6 +2,7 @@ use omni_inference::{
     load_omni_model, ArchitectureRegistry, AutoregressiveGreedyGenerator, BackendKind,
     ByteTokenizer, CancellationToken, CpuBackend, EventSink, ExecutionBackend,
     GenerationConfig, GenerationEvent, InferenceError, ModelLoadLimits, Tokenizer,
+    DeviceRequest, resolve_execution_backend,
     TokenizerRegistry,
 };
 use serde_json::{json, Value};
@@ -91,6 +92,7 @@ fn spawn_generation(
     model_path: PathBuf,
     prompt: String,
     max_tokens: usize,
+    backend_name: String,
     cancellation: CancellationToken,
     event_sender: SyncSender<Value>,
 ) {
@@ -99,7 +101,19 @@ fn spawn_generation(
             let model = load_omni_model(&model_path, ModelLoadLimits::default())?;
             let config = model.config.clone();
             let registry = ArchitectureRegistry::new();
-            let decoder = registry.build(model, config.max_sequence_length.saturating_mul(config.hidden_size).saturating_mul(8).saturating_mul(config.num_layers))?;
+            let device = match backend_name.as_str() {
+                "auto" | "cpu" => DeviceRequest::Cpu,
+                "cuda" => DeviceRequest::Cuda,
+                "metal" => DeviceRequest::Metal,
+                "vulkan" => DeviceRequest::Vulkan,
+                other => return Err(InferenceError::InvalidModel(format!("unknown backend {other}"))),
+            };
+            let backend = resolve_execution_backend(device)?;
+            let decoder = registry.build_with_backend(
+                model,
+                config.max_sequence_length.saturating_mul(config.hidden_size).saturating_mul(8).saturating_mul(config.num_layers),
+                backend,
+            )?;
 
             let mut tokenizer_registry = TokenizerRegistry::new();
             tokenizer_registry.register("byte", ByteTokenizer)?;
@@ -235,6 +249,7 @@ fn worker() -> io::Result<()> {
                         let model_path = request.get("model_path").and_then(Value::as_str).map(PathBuf::from);
                         let prompt = request.get("prompt").and_then(Value::as_str).map(str::to_owned);
                         let max_tokens = request.get("max_tokens").and_then(Value::as_u64).unwrap_or(128) as usize;
+                        let backend_name = request.get("backend").and_then(Value::as_str).unwrap_or("cpu").to_string();
                         let (Some(model_path), Some(prompt)) = (model_path, prompt) else {
                             write_frame(&mut output, json!({
                                 "v": 1, "id": id, "type": "error", "ok": false,
@@ -251,7 +266,7 @@ fn worker() -> io::Result<()> {
                         }
                         let cancellation = CancellationToken::new();
                         active.insert(id.clone(), cancellation.clone());
-                        spawn_generation(id, model_path, prompt, max_tokens, cancellation, event_sender.clone());
+                        spawn_generation(id, model_path, prompt, max_tokens, backend_name, cancellation, event_sender.clone());
                     }
                     _ => write_frame(&mut output, json!({
                         "v": 1, "id": id, "type": "error", "ok": false,
