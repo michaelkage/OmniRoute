@@ -31,23 +31,28 @@ fn write_binary_fixture() -> Result<TempModel, Box<dyn std::error::Error>> {
             let scalar = value.as_f64().ok_or("fixture tensor value must be numeric")? as f32;
             payload.extend_from_slice(&scalar.to_le_bytes());
         }
-        descriptors.insert(name.clone(), json!({ "shape": [values.len()], "offset": offset }));
+        descriptors.insert(name.clone(), json!({
+            "dtype": "F32",
+            "shape": [values.len()],
+            "data_offsets": [offset, payload.len() as u64]
+        }));
     }
-    let manifest = serde_json::to_vec(&json!({
-        "format": "OMNI-TENSOR-1",
-        "config": config,
+    let config_text = serde_json::to_string(&config)?;
+    let mut header = serde_json::to_vec(&json!({
+        "__metadata__": { "omni.config": config_text },
         "tensors": descriptors
     }))?;
-    let manifest_len = u32::try_from(manifest.len())?;
+    // Safetensors headers are padded with spaces to an 8-byte boundary.
+    while header.len() % 8 != 0 { header.push(b' '); }
+    let header_len = u64::try_from(header.len())?;
     let path = std::env::temp_dir().join(format!(
-        "omni-transformer-fixture-{}-{}.omni",
+        "omni-transformer-fixture-{}-{}.safetensors",
         std::process::id(),
         NEXT_FILE.fetch_add(1, Ordering::Relaxed)
     ));
     let mut file = fs::File::create(&path)?;
-    file.write_all(b"OMNIMDL1")?;
-    file.write_all(&manifest_len.to_le_bytes())?;
-    file.write_all(&manifest)?;
+    file.write_all(&header_len.to_le_bytes())?;
+    file.write_all(&header)?;
     file.write_all(&payload)?;
     file.sync_all()?;
     Ok(TempModel(path))
