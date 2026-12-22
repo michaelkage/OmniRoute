@@ -1,7 +1,7 @@
 use crate::model_format::{LoadedModel, ModelConfig};
 use crate::{ExecutionBackend, InferenceError, TokenDecoder};
 use omni_memory::KvCache;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 #[derive(Debug)]
@@ -20,6 +20,13 @@ struct LayerWeights {
 /// CPU reference decoder for Llama-style pre-norm decoder-only transformers.
 /// Weight layout is row-major [output_features, input_features]. Attention is
 /// multi-head, causal and uses RoPE; the KV cache is bounded by model context.
+const MAX_ACTIVE_SESSIONS: usize = 8;
+
+struct SessionState {
+    tokens: Vec<u32>,
+    logits: Vec<f32>,
+}
+
 pub struct TransformerDecoder {
     config: ModelConfig,
     embeddings: Vec<f32>,
@@ -27,6 +34,7 @@ pub struct TransformerDecoder {
     final_norm: Vec<f32>,
     output: Vec<f32>,
     kv: Mutex<KvCache>,
+    sessions: Mutex<HashMap<u64, SessionState>>,
     backend: Box<dyn ExecutionBackend>,
 }
 
@@ -157,6 +165,7 @@ impl TransformerDecoder {
             final_norm,
             output,
             kv: Mutex::new(KvCache::new(cache_bytes)),
+            sessions: Mutex::new(HashMap::new()),
             backend,
         })
     }
@@ -175,134 +184,169 @@ impl TransformerDecoder {
         self.backend.linear_f32(vector, weights, outputs, inputs)
     }
 
-    fn forward_context(&self, context: &[u32]) -> Result<Vec<f32>, InferenceError> {
+    fn forward_context(&self, generation_id: u64, context: &[u32]) -> Result<Vec<f32>, InferenceError> {
         if context.is_empty() || context.len() > self.config.max_sequence_length {
             return Err(InferenceError::InvalidModel(format!(
-                "context length must be in 1..={}",
-                self.config.max_sequence_length
+                "context length must be in 1..={}", self.config.max_sequence_length
             )));
         }
-        if context
-            .iter()
-            .any(|token| *token as usize >= self.config.vocab_size)
-        {
-            return Err(InferenceError::InvalidModel(
-                "input token ID is outside model vocabulary".into(),
-            ));
-        }
-        let h = self.config.hidden_size;
-        let heads = self.config.num_heads;
-        let head_dim = h / heads;
-        let sequence = context.len();
-        let sequence_id = context
-            .iter()
-            .fold(0xcbf29ce484222325_u64, |hash, token| {
-                (hash ^ u64::from(*token)).wrapping_mul(0x100000001b3)
-            })
-            .max(1);
-
-        let mut states = Vec::with_capacity(sequence);
-        for token in context {
-            let start = *token as usize * h;
-            states.push(self.embeddings[start..start + h].to_vec());
+        if context.iter().any(|token| *token as usize >= self.config.vocab_size) {
+            return Err(InferenceError::InvalidModel("input token ID is outside model vocabulary".into()));
         }
 
-        for (layer_index, layer) in self.layers.iter().enumerate() {
-            let layer_sequence =
-                sequence_id ^ (layer_index as u64).wrapping_mul(0x9e3779b97f4a7c15);
-            let mut queries = Vec::with_capacity(sequence);
-            {
-                let mut cache = self
-                    .kv
-                    .lock()
-                    .map_err(|_| InferenceError::InvalidModel("KV cache lock poisoned".into()))?;
-                cache.remove_sequence(layer_sequence);
-                for (position, state) in states.iter().enumerate() {
-                    let normalized = rms_norm(state, &layer.attention_norm)?;
-                    let mut q = self.project(&layer.wq, h, h, &normalized)?;
-                    let mut k = self.project(&layer.wk, h, h, &normalized)?;
-                    let v = self.project(&layer.wv, h, h, &normalized)?;
-                    apply_rope(&mut q, position, heads, head_dim, self.config.rope_theta);
-                    apply_rope(&mut k, position, heads, head_dim, self.config.rope_theta);
-                    let position_u32 = u32::try_from(position)
-                        .map_err(|_| InferenceError::InvalidModel("position exceeds u32".into()))?;
-                    cache
-                        .insert(layer_sequence, position_u32, k, v)
-                        .map_err(|error| {
-                            InferenceError::InvalidModel(format!("KV cache insert failed: {error}"))
-                        })?;
-                    queries.push(q);
+        let mut sessions = self.sessions.lock()
+            .map_err(|_| InferenceError::InvalidModel("decoder session lock poisoned".into()))?;
+        let start_position = match sessions.get(&generation_id) {
+            Some(state) if context.len() >= state.tokens.len()
+                && context[..state.tokens.len()] == state.tokens[..] => {
+                if context.len() == state.tokens.len() {
+                    return Ok(state.logits.clone());
                 }
+                state.tokens.len()
             }
+            Some(_) => {
+                self.remove_cached_sequence(generation_id)?;
+                sessions.remove(&generation_id);
+                0
+            }
+            None => {
+                if sessions.len() >= MAX_ACTIVE_SESSIONS {
+                    return Err(InferenceError::InvalidModel("decoder session capacity exhausted".into()));
+                }
+                0
+            }
+        };
 
-            let mut next_states = Vec::with_capacity(sequence);
-            for (position, query) in queries.iter().enumerate() {
-                let mut attended = vec![0.0_f32; h];
-                let mut cache = self
-                    .kv
-                    .lock()
-                    .map_err(|_| InferenceError::InvalidModel("KV cache lock poisoned".into()))?;
-                for head in 0..heads {
-                    let q_start = head * head_dim;
-                    let q = &query[q_start..q_start + head_dim];
-                    let mut scores = Vec::with_capacity(position + 1);
-                    let mut values = Vec::with_capacity(position + 1);
-                    for past in 0..=position {
-                        let past_u32 = u32::try_from(past).map_err(|_| {
-                            InferenceError::InvalidModel("position exceeds u32".into())
-                        })?;
-                        let entry = cache.get(layer_sequence, past_u32).ok_or_else(|| {
-                            InferenceError::InvalidModel("KV cache entry disappeared".into())
-                        })?;
-                        let key = &entry.key[head * head_dim..(head + 1) * head_dim];
-                        let value = &entry.value[head * head_dim..(head + 1) * head_dim];
-                        let score = dot(q, key) / (head_dim as f32).sqrt();
-                        scores.push(score);
-                        values.push(value.to_vec());
-                    }
-                    softmax_in_place(&mut scores)?;
-                    for (score, value) in scores.iter().zip(values.iter()) {
-                        for index in 0..head_dim {
-                            attended[q_start + index] += score * value[index];
+        let mut logits = sessions.get(&generation_id)
+            .map(|state| state.logits.clone())
+            .unwrap_or_default();
+        let result = (|| -> Result<Vec<f32>, InferenceError> {
+            let h = self.config.hidden_size;
+            let heads = self.config.num_heads;
+            let head_dim = h / heads;
+
+            for position in start_position..context.len() {
+                let token = context[position] as usize;
+                let embedding_start = token * h;
+                let mut hidden = self.embeddings[embedding_start..embedding_start + h].to_vec();
+
+                for (layer_index, layer) in self.layers.iter().enumerate() {
+                    let layer_sequence = cache_sequence(generation_id, layer_index);
+                    let normalized = rms_norm(&hidden, &layer.attention_norm)?;
+                    let mut query = self.project(&layer.wq, h, h, &normalized)?;
+                    let mut key = self.project(&layer.wk, h, h, &normalized)?;
+                    let value = self.project(&layer.wv, h, h, &normalized)?;
+                    apply_rope(&mut query, position, heads, head_dim, self.config.rope_theta);
+                    apply_rope(&mut key, position, heads, head_dim, self.config.rope_theta);
+                    let position_id = u32::try_from(position)
+                        .map_err(|_| InferenceError::InvalidModel("position exceeds u32".into()))?;
+                    self.kv.lock()
+                        .map_err(|_| InferenceError::InvalidModel("KV cache lock poisoned".into()))?
+                        .insert(layer_sequence, position_id, key, value)
+                        .map_err(|error| InferenceError::InvalidModel(format!("KV cache insert failed: {error}")))?;
+
+                    let mut attended = vec![0.0_f32; h];
+                    let mut cache = self.kv.lock()
+                        .map_err(|_| InferenceError::InvalidModel("KV cache lock poisoned".into()))?;
+                    for head in 0..heads {
+                        let head_start = head * head_dim;
+                        let q = &query[head_start..head_start + head_dim];
+                        let mut scores = Vec::with_capacity(position + 1);
+                        let mut values = Vec::with_capacity(position + 1);
+                        for past in 0..=position {
+                            let past_id = u32::try_from(past)
+                                .map_err(|_| InferenceError::InvalidModel("position exceeds u32".into()))?;
+                            let entry = cache.get(layer_sequence, past_id)
+                                .ok_or_else(|| InferenceError::InvalidModel("KV cache entry disappeared".into()))?;
+                            if entry.key.len() != h || entry.value.len() != h {
+                                return Err(InferenceError::InvalidModel("KV cache entry has invalid dimensions".into()));
+                            }
+                            let key_slice = &entry.key[head_start..head_start + head_dim];
+                            let value_slice = &entry.value[head_start..head_start + head_dim];
+                            scores.push(dot(q, key_slice) / (head_dim as f32).sqrt());
+                            values.push(value_slice.to_vec());
+                        }
+                        softmax_in_place(&mut scores)?;
+                        for (score, value_slice) in scores.iter().zip(values.iter()) {
+                            for (target, component) in attended[head_start..head_start + head_dim]
+                                .iter_mut()
+                                .zip(value_slice.iter())
+                            {
+                                *target += score * component;
+                            }
                         }
                     }
-                }
-                drop(cache);
-                let attention_output = self.project(&layer.wo, h, h, &attended)?;
-                let mut residual = states[position].clone();
-                add_in_place(&mut residual, &attention_output)?;
-                let normalized = rms_norm(&residual, &layer.ffn_norm)?;
-                let gate =
-                    self.project(&layer.w1, self.config.intermediate_size, h, &normalized)?;
-                let up = self.project(&layer.w3, self.config.intermediate_size, h, &normalized)?;
-                let mut gated = Vec::with_capacity(self.config.intermediate_size);
-                for (gate_value, up_value) in gate.iter().zip(up.iter()) {
-                    let silu = *gate_value / (1.0 + (-*gate_value).exp());
-                    gated.push(silu * up_value);
-                }
-                let down = self.project(&layer.w2, h, self.config.intermediate_size, &gated)?;
-                add_in_place(&mut residual, &down)?;
-                next_states.push(residual);
-            }
-            self.kv
-                .lock()
-                .map_err(|_| InferenceError::InvalidModel("KV cache lock poisoned".into()))?
-                .remove_sequence(layer_sequence);
-            states = next_states;
-        }
+                    drop(cache);
 
-        let mut last = states
-            .pop()
-            .ok_or_else(|| InferenceError::InvalidModel("decoder produced no states".into()))?;
-        last = rms_norm(&last, &self.final_norm)?;
-        self.project(&self.output, self.config.vocab_size, h, &last)
+                    let attention_output = self.project(&layer.wo, h, h, &attended)?;
+                    add_in_place(&mut hidden, &attention_output)?;
+                    let normalized = rms_norm(&hidden, &layer.ffn_norm)?;
+                    let gate = self.project(&layer.w1, self.config.intermediate_size, h, &normalized)?;
+                    let up = self.project(&layer.w3, self.config.intermediate_size, h, &normalized)?;
+                    let mut gated = Vec::with_capacity(self.config.intermediate_size);
+                    for (gate_value, up_value) in gate.iter().zip(up.iter()) {
+                        let silu = *gate_value / (1.0 + (-*gate_value).exp());
+                        gated.push(silu * up_value);
+                    }
+                    let down = self.project(&layer.w2, h, self.config.intermediate_size, &gated)?;
+                    add_in_place(&mut hidden, &down)?;
+                }
+
+                let normalized = rms_norm(&hidden, &self.final_norm)?;
+                logits = self.project(&self.output, self.config.vocab_size, h, &normalized)?;
+            }
+            Ok(logits)
+        })();
+
+        match result {
+            Ok(logits) => {
+                sessions.insert(generation_id, SessionState {
+                    tokens: context.to_vec(),
+                    logits: logits.clone(),
+                });
+                Ok(logits)
+            }
+            Err(error) => {
+                self.remove_cached_sequence(generation_id)?;
+                sessions.remove(&generation_id);
+                Err(error)
+            }
+        }
     }
+
+    fn remove_cached_sequence(&self, generation_id: u64) -> Result<(), InferenceError> {
+        let mut cache = self.kv.lock()
+            .map_err(|_| InferenceError::InvalidModel("KV cache lock poisoned".into()))?;
+        for layer_index in 0..self.layers.len() {
+            cache.remove_sequence(cache_sequence(generation_id, layer_index));
+        }
+        Ok(())
+    }
+
 }
 
 impl TokenDecoder for TransformerDecoder {
     fn next_token_logits(&self, context: &[u32]) -> Result<Vec<f32>, InferenceError> {
-        self.forward_context(context)
+        self.forward_context(0, context)
     }
+
+    fn next_token_logits_for(&self, generation_id: u64, context: &[u32]) -> Result<Vec<f32>, InferenceError> {
+        self.forward_context(generation_id, context)
+    }
+
+    fn end_sequence(&self, generation_id: u64) {
+        if let Ok(mut sessions) = self.sessions.lock() {
+            sessions.remove(&generation_id);
+        }
+        let _ = self.remove_cached_sequence(generation_id);
+    }
+}
+
+fn cache_sequence(generation_id: u64, layer_index: usize) -> u64 {
+    generation_id
+        .wrapping_mul(0x9e3779b97f4a7c15)
+        .wrapping_add(layer_index as u64 + 1)
+        .max(1)
 }
 
 fn validate_tensor(
