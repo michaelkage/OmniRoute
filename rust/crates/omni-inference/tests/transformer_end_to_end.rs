@@ -1,16 +1,14 @@
 use omni_inference::{
-    load_omni_model, ArchitectureRegistry, AutoregressiveGreedyGenerator, ByteTokenizer,
+    load_safetensors_model, ArchitectureRegistry, AutoregressiveGreedyGenerator, ByteTokenizer,
     CancellationToken, EventSink, GenerationConfig, GenerationEvent, InferenceError,
     ModelLoadLimits, TokenizerRegistry,
 };
-use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const FIXTURE: &str = include_str!("fixtures/tiny-transformer.omni.json");
+const FIXTURE: &[u8] = include_bytes!("fixtures/tiny-transformer.safetensors");
 static NEXT_FILE: AtomicU64 = AtomicU64::new(1);
 
 struct TempModel(PathBuf);
@@ -19,43 +17,13 @@ impl Drop for TempModel {
 }
 
 fn write_binary_fixture() -> Result<TempModel, Box<dyn std::error::Error>> {
-    let fixture: Value = serde_json::from_str(FIXTURE)?;
-    let config = fixture.get("config").ok_or("fixture config missing")?.clone();
-    let source_tensors = fixture.get("tensors").and_then(Value::as_object).ok_or("fixture tensors missing")?;
-    let mut descriptors = BTreeMap::new();
-    let mut payload = Vec::new();
-    for (name, values) in source_tensors {
-        let values = values.as_array().ok_or("fixture tensor must be an array")?;
-        let offset = payload.len() as u64;
-        for value in values {
-            let scalar = value.as_f64().ok_or("fixture tensor value must be numeric")? as f32;
-            payload.extend_from_slice(&scalar.to_le_bytes());
-        }
-        descriptors.insert(name.clone(), json!({
-            "dtype": "F32",
-            "shape": [values.len()],
-            "data_offsets": [offset, payload.len() as u64]
-        }));
-    }
-    let config_text = serde_json::to_string(&config)?;
-    let mut header_value = json!({ "__metadata__": { "omni.config": config_text } });
-    let header_object = header_value.as_object_mut().ok_or("header root must be an object")?;
-    for (name, descriptor) in descriptors {
-        header_object.insert(name, descriptor);
-    }
-    let mut header = serde_json::to_vec(&header_value)?;
-    // Safetensors headers are padded with spaces to an 8-byte boundary.
-    while header.len() % 8 != 0 { header.push(b' '); }
-    let header_len = u64::try_from(header.len())?;
     let path = std::env::temp_dir().join(format!(
         "omni-transformer-fixture-{}-{}.safetensors",
         std::process::id(),
         NEXT_FILE.fetch_add(1, Ordering::Relaxed)
     ));
     let mut file = fs::File::create(&path)?;
-    file.write_all(&header_len.to_le_bytes())?;
-    file.write_all(&header)?;
-    file.write_all(&payload)?;
+    file.write_all(FIXTURE)?;
     file.sync_all()?;
     Ok(TempModel(path))
 }
@@ -71,7 +39,7 @@ impl EventSink for Events {
 #[test]
 fn tiny_model_loads_dispatches_tokenizes_and_generates() -> Result<(), Box<dyn std::error::Error>> {
     let fixture = write_binary_fixture()?;
-    let model = load_omni_model(&fixture.0, ModelLoadLimits::default())?;
+    let model = load_safetensors_model(&fixture.0, ModelLoadLimits::default())?;
     assert_eq!(model.config.architecture, "llama");
 
     let registry = ArchitectureRegistry::new();
