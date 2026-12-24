@@ -287,15 +287,14 @@ pub fn resolve_execution_backend(
     }
 }
 
-
 #[cfg(test)]
 mod backend_resolution_tests {
     use super::*;
 
     #[test]
     fn explicit_cpu_request_never_selects_an_accelerator() {
-        let backend = resolve_execution_backend(DeviceRequest::Cpu)
-            .expect("CPU backend is always available");
+        let backend =
+            resolve_execution_backend(DeviceRequest::Cpu).expect("CPU backend is always available");
         assert_eq!(backend.capabilities().kind, BackendKind::Cpu);
     }
 
