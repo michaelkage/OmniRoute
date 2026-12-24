@@ -249,7 +249,7 @@ impl TransformerDecoder {
 
                 for (layer_index, layer) in self.layers.iter().enumerate() {
                     let layer_sequence = cache_sequence(generation_id, layer_index);
-                    let normalized = rms_norm(&hidden, &layer.attention_norm)?;
+                    let normalized = rms_norm(&hidden, &layer.attention_norm, self.config.rms_norm_eps)?;
                     let mut query = self.project(&layer.wq, h, h, &normalized)?;
                     let mut key = self.project(&layer.wk, h, h, &normalized)?;
                     let value = self.project(&layer.wv, h, h, &normalized)?;
@@ -311,7 +311,7 @@ impl TransformerDecoder {
 
                     let attention_output = self.project(&layer.wo, h, h, &attended)?;
                     add_in_place(&mut hidden, &attention_output)?;
-                    let normalized = rms_norm(&hidden, &layer.ffn_norm)?;
+                    let normalized = rms_norm(&hidden, &layer.ffn_norm, self.config.rms_norm_eps)?;
                     let gate =
                         self.project(&layer.w1, self.config.intermediate_size, h, &normalized)?;
                     let up =
@@ -325,7 +325,7 @@ impl TransformerDecoder {
                     add_in_place(&mut hidden, &down)?;
                 }
 
-                let normalized = rms_norm(&hidden, &self.final_norm)?;
+                let normalized = rms_norm(&hidden, &self.final_norm, self.config.rms_norm_eps)?;
                 logits = self.project(&self.output, self.config.vocab_size, h, &normalized)?;
             }
             Ok(logits)
@@ -439,14 +439,14 @@ fn dot(lhs: &[f32], rhs: &[f32]) -> f32 {
     lhs.iter().zip(rhs.iter()).map(|(a, b)| a * b).sum()
 }
 
-fn rms_norm(input: &[f32], weights: &[f32]) -> Result<Vec<f32>, InferenceError> {
+fn rms_norm(input: &[f32], weights: &[f32], epsilon: f32) -> Result<Vec<f32>, InferenceError> {
     if input.len() != weights.len() || input.is_empty() {
         return Err(InferenceError::InvalidModel(
             "RMSNorm shape mismatch".into(),
         ));
     }
     let mean_square = input.iter().map(|value| value * value).sum::<f32>() / input.len() as f32;
-    let inverse = (mean_square + 1.0e-5).sqrt().recip();
+    let inverse = (mean_square + epsilon).sqrt().recip();
     let output: Vec<f32> = input
         .iter()
         .zip(weights.iter())
