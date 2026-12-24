@@ -28,6 +28,8 @@ pub struct ModelConfig {
     pub rms_norm_eps: f32,
     #[serde(default)]
     pub eos_token_id: Option<u32>,
+    #[serde(default)]
+    pub tie_word_embeddings: bool,
 }
 
 fn default_rope_theta() -> f32 {
@@ -232,7 +234,7 @@ pub fn load_safetensors_model(
         tensor_shapes.insert(name.clone(), descriptor.shape);
         tensors.insert(name, values);
     }
-    if !tensors.contains_key("output.weight") {
+    if !tensors.contains_key("output.weight") && config.tie_word_embeddings {
         if let Some(embedding) = tensors.get("tok_embeddings.weight").cloned() {
             let expanded_elements = total_elements
                 .checked_add(embedding.len())
@@ -358,6 +360,10 @@ fn load_hugging_face_config(model_path: &Path) -> Result<ModelConfig, InferenceE
             .map(|epsilon| epsilon as f32)
             .unwrap_or(1.0e-6),
         eos_token_id,
+        tie_word_embeddings: value
+            .get("tie_word_embeddings")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
 }
 
