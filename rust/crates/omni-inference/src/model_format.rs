@@ -1,7 +1,8 @@
 use crate::{FileModelReader, InferenceError};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
 use std::path::Path;
 
 pub const SAFETENSORS_CONFIG_METADATA_KEY: &str = "omni.config";
@@ -130,12 +131,13 @@ pub fn load_safetensors_model(
     validate_config(&config)?;
 
     let mut descriptors = BTreeMap::new();
+    let mut ignored_tensors = BTreeSet::new();
     for (name, value) in root {
         if name == "__metadata__" {
             continue;
         }
-        if name.ends_with("rotary_emb.inv_freq") {
-            continue;
+        if name.contains(".rotary_emb.") {
+            ignored_tensors.insert(name.clone());
         }
         let descriptor: TensorMetadata =
             serde_json::from_value(value.clone()).map_err(|error| {
@@ -218,6 +220,9 @@ pub fn load_safetensors_model(
     let mut tensors = BTreeMap::new();
     let mut tensor_shapes = BTreeMap::new();
     for (name, descriptor) in descriptors {
+        if ignored_tensors.contains(&name) {
+            continue;
+        }
         let start = data_start
             .checked_add(descriptor.data_offsets[0])
             .ok_or_else(|| {
@@ -249,14 +254,23 @@ pub fn load_safetensors_model(
 /// Read the standard Hugging Face config.json beside the checkpoint. The
 /// current decoder accepts dense multi-head Llama layouts; GQA is rejected.
 fn load_hugging_face_config(model_path: &Path) -> Result<ModelConfig, InferenceError> {
-    let config_path = model_path.with_file_name("config.json");
-    let metadata = std::fs::metadata(&config_path)?;
-    if metadata.len() > MAX_HEADER_BYTES as u64 {
+    let model_directory = model_path.parent().ok_or_else(|| {
+        InferenceError::InvalidModel("checkpoint path has no parent directory".into())
+    })?;
+    let config_path = std::fs::canonicalize(model_path.with_file_name("config.json"))?;
+    if !config_path.starts_with(model_directory) {
+        return Err(InferenceError::InvalidModel(
+            "config.json resolves outside the checkpoint directory".into(),
+        ));
+    }
+    let file = std::fs::File::open(&config_path)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_HEADER_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_HEADER_BYTES {
         return Err(InferenceError::InvalidModel(
             "Hugging Face config.json exceeds 1 MiB".into(),
         ));
     }
-    let bytes = std::fs::read(&config_path)?;
     let value: Value = serde_json::from_slice(&bytes).map_err(|error| {
         InferenceError::InvalidModel(format!("Hugging Face config.json is invalid: {error}"))
     })?;
