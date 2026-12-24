@@ -18,3 +18,7 @@ omni-quant = { path = "../omni-quant" }
 
 [lints]
 workspace = true
+
+[features]
+default = []
+hf-tokenizers = ["omni-inference/hf-tokenizers"]
