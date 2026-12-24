@@ -34,6 +34,7 @@ interface PendingRequest {
   resolve: (response: RustWorkerResponse) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
+  onEvent?: (event: Extract<RustWorkerResponse, { type: "token" }>) => void;
 }
 
 const DEFAULT_TIMEOUT_MS = 5_000;
@@ -45,6 +46,7 @@ const WORKER_ENV_ALLOWLIST = [
   "PATH", "HOME", "TMPDIR", "TMP", "TEMP", "SYSTEMROOT", "WINDIR",
   "USERPROFILE", "PATHEXT", "LANG", "LC_ALL", "RUST_LOG",
   "OMNIROUTE_RUST_RUNTIME", "OMNIROUTE_RUST_MODEL_DIR", "OMNIROUTE_RUST_LOG_LEVEL",
+  "OMNI_MODEL_DIR",
 ] as const;
 
 function boundedInteger(value: number | undefined, fallback: number, max: number): number {
@@ -61,6 +63,8 @@ function buildWorkerEnvironment(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     const value = source[key];
     if (value !== undefined) env[key] = value;
   }
+  const modelDirectory = source.OMNI_MODEL_DIR ?? source.OMNIROUTE_RUST_MODEL_DIR;
+  if (modelDirectory !== undefined) env.OMNI_MODEL_DIR = modelDirectory;
   return env;
 }
 
@@ -204,6 +208,35 @@ export class RustWorkerClient {
     return this.send({ ...fields, op: operation }, timeoutMs);
   }
 
+  /**
+   * Starts a streaming generation. Token events are delivered as they arrive;
+   * completion resolves only on done/error/cancelled. The returned ID is the
+   * target required by cancelGeneration().
+   */
+  generate(
+    fields: Record<string, unknown>,
+    onToken: (event: Extract<RustWorkerResponse, { type: "token" }>) => void,
+    timeoutMs = this.requestTimeoutMs,
+  ): { requestId: string; completion: Promise<RustWorkerResponse> } {
+    if (!this.started || !this.capabilitiesValue) {
+      throw new RustWorkerError("Rust worker has not completed its startup handshake", "worker_not_ready");
+    }
+    if (!this.capabilitiesValue.operations.includes("generate")) {
+      throw new RustWorkerError("Rust worker does not advertise generation", "unsupported_operation");
+    }
+    const requestId = this.nextRequestId();
+    const completion = this.send({ ...fields, op: "generate" }, timeoutMs, false, onToken, requestId);
+    return { requestId, completion };
+  }
+
+  cancelGeneration(requestId: string, timeoutMs = this.requestTimeoutMs): Promise<RustWorkerResponse> {
+    return this.request("cancel", { target_id: requestId }, timeoutMs);
+  }
+
+  private nextRequestId(): string {
+    return `node-${++this.sequence}-${randomUUID()}`;
+  }
+
   stop(): void {
     if (this.stopping) return;
     this.stopping = true;
@@ -217,6 +250,8 @@ export class RustWorkerClient {
     request: { op: RustWorkerOperation; [key: string]: unknown },
     timeoutMs: number,
     duringStartup = false,
+    onEvent?: (event: Extract<RustWorkerResponse, { type: "token" }>) => void,
+    requestId?: string,
   ): Promise<RustWorkerResponse> {
     const child = this.child;
     if (!child || child.exitCode !== null || child.stdin.destroyed) {
@@ -226,7 +261,7 @@ export class RustWorkerClient {
       return Promise.reject(new RustWorkerError("Rust worker inflight request limit reached", "worker_busy"));
     }
     const timeout = boundedInteger(timeoutMs, this.requestTimeoutMs, MAX_TIMEOUT_MS);
-    const id = `node-${++this.sequence}-${randomUUID()}`;
+    const id = requestId ?? this.nextRequestId();
     const frame = encodeRustWorkerFrame({ ...request, v: 1, id } as RustWorkerRequest);
 
     return new Promise<RustWorkerResponse>((resolve, reject) => {
@@ -238,7 +273,7 @@ export class RustWorkerClient {
         // The serial worker state is uncertain after a timeout; poison and terminate it.
         this.child?.kill("SIGKILL");
       }, timeout);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { resolve, reject, timer, onEvent });
       child.stdin.write(frame, (error) => {
         if (!error) return;
         const pending = this.pending.get(id);
@@ -259,6 +294,10 @@ export class RustWorkerClient {
         const pending = this.pending.get(response.id);
         if (!pending) {
           throw new RustWorkerError(`Rust worker returned an unknown response id: ${response.id}`, "worker_protocol_error");
+        }
+        if (response.type === "token") {
+          pending.onEvent?.(response);
+          continue;
         }
         clearTimeout(pending.timer);
         this.pending.delete(response.id);

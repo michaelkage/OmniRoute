@@ -1,64 +1,99 @@
 # OmniRoute Rust systems layer
 
-This workspace is an optional systems runtime alongside OmniRoute's existing TypeScript/Node.js gateway. It does not replace the current provider pipeline or change existing API contracts.
+This workspace is an optional systems runtime alongside OmniRoute's existing TypeScript/Node.js gateway. It does not replace the current provider pipeline or change existing public API contracts.
 
 ## Crate map
 
-- `omni-quant`: packed low-bit formats, calibration and integer dot products. No runtime or accelerator dependency.
-- `omni-inference`: bounded model-file loading, tokenizer/forward-pass traits, CPU reference backend and cancellable sink-based generation hooks. Accelerator features are opt-in.
+- `omni-quant`: packed low-bit formats, calibration and integer dot products.
+- `omni-inference`: Safetensors loading, tokenizer registry, architecture dispatch, a Llama-style CPU transformer decoder, bounded KV-cache integration, autoregressive generation and optional Candle GPU projections.
 - `omni-memory`: tier-aware KV/weight block residency, eviction policy and deterministic counters.
 - `omni-gateway`: provider health/capacity selection, prompt-prefix cache and bounded micro-batching primitives.
-- `omni-cli`: optional single-binary entry point that composes the libraries.
+- `omni-cli`: single-binary worker with versioned JSONL streaming and cancellation.
 
-## Dependency policy
+## Dependency and feature policy
 
-The libraries use the Rust standard library by default. Hardware integrations must be feature-gated and isolated behind backend traits. No CUDA, Metal, Vulkan, ONNX, Candle, Burn, or other heavyweight ML framework is enabled by default. The initial CPU implementation is a reference backend, not a claim of production-grade transformer kernels.
+The default build keeps the CPU reference path and model parser small. Safetensors parsing uses bounded file reads; Serde is used for the standard metadata header. Optional accelerator dependencies are not enabled by default:
+
+- `--features cuda`: Candle CUDA device backend.
+- `--features metal`: Candle Metal device backend.
+- `vulkan`: reserved; no Vulkan adapter is currently implemented.
+
+The GPU adapter currently uploads f32 projections and uses device matmul. Packed INT4 inputs are dequantized before upload; the adapter does not claim native low-bit GPU kernels. CPU remains the portable correctness reference.
 
 ## Build and test
 
 From this directory:
 
 ```sh
+cargo fmt --all -- --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
-cargo build -p omni-local --release
+cargo build -p omni-local --release --no-default-features
 ```
 
-Use `--no-default-features` for minimal builds. Accelerator feature names are reserved for separately implemented driver adapters; enabling a feature does not silently pretend a driver exists.
+GPU features must be built on a host with the matching SDK/toolchain and a compatible driver. Do not enable all accelerator features on a generic Linux CI runner and assume the host has CUDA or Metal installed.
 
-## Runtime safety contracts
+## Safetensors and bounded tensor loading
 
-- Model files loaded into memory are capped at 2 GiB by the default loader. Use `BoundedFileModelLoader::new(limit_bytes)` to set a deployment-specific budget. The read is capped at limit + 1 to catch files that grow after metadata inspection.
-- Generation can write directly to an `EventSink`, check a cloneable cancellation token between execution and delivery steps, and propagate closed-output errors. A bounded synchronous channel adapter can apply backpressure without adding an async runtime. The compatibility `generate` method still collects into a `Vec`; request-serving integrations should use `generate_to_sink`.
-- Memory block IDs are immutable while resident. Remove a block before inserting a replacement; duplicate inserts return an explicit error rather than silently evicting the existing value.
-- Disk spills write to a unique temporary path, sync the file, and rename it into place. Prefetch removes the disk source before changing the resident entry, so an unlink failure does not orphan the only copy.
-- Prefix-cache keys are exact prefix bytes, not caller-supplied 64-bit hashes. Both key and value bytes count against the configured cache budget, avoiding hash-collision response mix-ups and unbounded key storage.
+The loader reads standard Hugging Face Safetensors files. The header's standard
+`__metadata__` map must contain a JSON string under `omni.config`; see
+[SAFETENSORS.md](SAFETENSORS.md) for tensor names and dimensions. F32, F16 and
+BF16 payloads are converted to f32. Unsupported dtypes fail closed.
 
-## Phases
+The parser validates header size, tensor count, aggregate element count, shape
+products, dtype byte widths, data offsets, overlap and file bounds. It reads
+each tensor in aligned chunks capped at 1 MiB and never copies the complete
+checkpoint into a temporary buffer. The default model-file limit is 2 GiB;
+deployments should configure a lower limit appropriate to their memory budget.
 
-1. Quantization primitives and inference/backend contracts.
-2. Tiered memory manager with bounded paging and telemetry.
-3. Gateway routing, cache and batch primitives.
-4. CLI composition, Node integration contract, benchmarks and hardware-specific adapters.
+The committed tiny Safetensors fixture is synthetic, redistributable test data.
+It is not a downloaded checkpoint and is not evidence of compatibility with
+arbitrary third-party models.
 
-The initial implementation intentionally does not add a second HTTP API until the request/stream contract has been tested against OmniRoute's existing OpenAI-compatible `/v1/chat/completions` route.
+## Tokenizers and architecture dispatch
 
-## Bounded tensor loading and CPU execution
+Model metadata declares `tokenizer_id`. `TokenizerRegistry` resolves that
+identifier explicitly; the built-in byte tokenizer is intended for fixtures
+and smoke tests. Production integrations must register the model's actual BPE
+or SentencePiece tokenizer.
 
-`FileModelReader` validates the model size, byte offsets, tensor shape and requested range before reading. A model-format parser supplies a `TensorDescriptor` (name, shape and byte offset); `load_tensor` resolves it into a row-major little-endian f32 tensor using aligned chunks no larger than the reader's configured per-read budget. `read_f32_tensor` remains available for direct offset-based reads. The resulting tensor is materialized in host memory; use bounded tensor sizes and do not load an entire multi-gigabyte checkpoint as one tensor.
+`ArchitectureRegistry` dispatches `llama` and `omni_transformer` to the
+current decoder. Additional architecture factories can be registered. The
+implemented decoder includes token embeddings, RMSNorm, multi-head causal
+attention, RoPE, SwiGLU feed-forward layers, residual paths, output projection,
+and a byte-budgeted per-layer KV cache.
 
-The CPU backend supports vector and batched packed-INT4 linear execution. Packed weights are row-major `[output_features, input_features]`; activations are `[K]` or `[B,K]`. `Tensor::matmul` provides dense f32 `[M,K] × [K,N]` matrix multiplication. These are real CPU tensor operators, not a complete transformer architecture or tokenizer.
+This is a deliberately bounded first architecture implementation, not broad
+Llama checkpoint parity. Grouped-query attention, quantized Safetensors
+weights, sharded checkpoint indexes, tied-weight aliases, tokenizer model-file
+parsers and architecture-specific variants remain unsupported.
 
-## KV cache and generation telemetry
+## Generation and worker protocol
 
-`omni-memory::KvCache` stores per-sequence, per-position key/value vectors under a strict byte budget. It uses global LRU eviction, supports pinning, reports hit/miss/eviction and residency counters, and removes all entries for a completed sequence. A failed admission caused by pinned capacity leaves existing entries intact.
+The autoregressive generator performs deterministic greedy token selection,
+honors EOS and maximum context length, and checks cancellation before model
+steps and event delivery. A bounded synchronous event channel applies
+backpressure.
 
-Autoregressive generation can collect prompt/output token counts, time-to-first-token, total elapsed time, tokens per second, process resident-set size where `/proc/self/status` is available, and whether cancellation occurred. Cancellation remains cooperative and is checked before model steps and output delivery.
+The worker accepts one JSON object per line, with protocol version 1:
 
-## Node.js sidecar boundary
+- `ping` and `capabilities`
+- `generate`: requires `model_path` (Safetensors), `prompt`, optional
+  `max_tokens` (1–4096) and `backend` (`cpu`, `cuda`, `metal`).
+- `cancel`: requires `target_id`, the active generation request ID.
 
-See [TRANSPORT.md](TRANSPORT.md). The optional worker uses versioned JSONL over private stdin/stdout pipes. The TypeScript protocol codec enforces the 1 MiB frame ceiling. The existing public chat-completions route is not switched to Rust. The worker currently exposes health/capability/cancel control frames; generation deliberately returns `unsupported_operation` until a real model format, tokenizer and transformer decoder are registered.
+Generation emits `token` frames followed by `done`, or a terminal
+`cancelled`/`error` frame. The reader and generation tasks are independent,
+so a cancel request can be received while inference is running. Input and
+output frames are bounded to 1 MiB and the event queue is bounded.
+
+The public TypeScript chat-completions route is not switched to this worker.
+See [TRANSPORT.md](TRANSPORT.md) for the sidecar boundary.
 
 ## Validation gates
 
-Run `cargo fmt --all -- --check`, `cargo test --workspace --all-features`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, and `cargo build -p omni-local --release --no-default-features`. The integration tests cover file-backed tensor reads into CPU matrix execution, bounded KV-cache eviction, generation metrics/cancellation and worker framing. Do not route production traffic to the worker until these checks pass in GitHub Actions and a real supported model fixture is exercised under realistic memory pressure.
+The Rust CI workflow runs formatting, workspace tests, Clippy and a minimal
+release binary build on portable CPU runners. GPU feature builds require
+matching accelerator runners. Do not route production traffic to the worker
+until CI is green, the supported model fixture passes end-to-end, and memory
+and throughput are measured on representative hardware.

@@ -91,6 +91,44 @@ impl Tensor {
 pub trait ExecutionBackend: Send + Sync {
     fn capabilities(&self) -> BackendCapabilities;
     fn forward(&self, input: &Tensor, weights: &PackedTensor) -> Result<Tensor, InferenceError>;
+
+    /// Dense f32 projection used by the transformer reference decoder. The
+    /// default is a deterministic CPU implementation; accelerator backends
+    /// override it to execute the projection on-device.
+    fn linear_f32(
+        &self,
+        input: &[f32],
+        weights: &[f32],
+        output_features: usize,
+        input_features: usize,
+    ) -> Result<Vec<f32>, InferenceError> {
+        let expected = output_features
+            .checked_mul(input_features)
+            .ok_or_else(|| InferenceError::InvalidModel("linear dimensions overflow".into()))?;
+        if input_features == 0
+            || output_features == 0
+            || input.len() != input_features
+            || weights.len() != expected
+        {
+            return Err(InferenceError::InvalidModel(
+                "dense linear projection shape mismatch".into(),
+            ));
+        }
+        let mut output = vec![0.0_f32; output_features];
+        for row in 0..output_features {
+            let mut sum = 0.0_f64;
+            for column in 0..input_features {
+                sum += f64::from(weights[row * input_features + column]) * f64::from(input[column]);
+            }
+            if !sum.is_finite() || sum.abs() > f64::from(f32::MAX) {
+                return Err(InferenceError::InvalidModel(
+                    "dense linear projection overflow".into(),
+                ));
+            }
+            output[row] = sum as f32;
+        }
+        Ok(output)
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -194,5 +232,80 @@ pub fn resolve_backend(request: DeviceRequest) -> Result<CpuBackend, InferenceEr
         DeviceRequest::Vulkan => Err(InferenceError::BackendUnavailable(
             "Vulkan adapter is not compiled into this build".into(),
         )),
+    }
+}
+
+/// Resolves a backend without changing the always-available CPU reference path.
+/// Accelerator variants are compiled only when their Cargo feature is enabled.
+pub fn resolve_execution_backend(
+    request: DeviceRequest,
+) -> Result<Box<dyn ExecutionBackend>, InferenceError> {
+    match request {
+        DeviceRequest::Auto => {
+            // Auto is deliberately best-effort: use an accelerator only when
+            // its feature is compiled and a usable device can be initialized.
+            // A missing driver/device must never make the reference CPU path
+            // unavailable.
+            #[cfg(feature = "cuda")]
+            if let Ok(backend) = crate::CandleGpuBackend::cuda() {
+                return Ok(Box::new(backend));
+            }
+            #[cfg(feature = "metal")]
+            if let Ok(backend) = crate::CandleGpuBackend::metal() {
+                return Ok(Box::new(backend));
+            }
+            Ok(Box::new(CpuBackend))
+        }
+        DeviceRequest::Cpu => Ok(Box::new(CpuBackend)),
+        DeviceRequest::Cuda => {
+            #[cfg(feature = "cuda")]
+            {
+                Ok(Box::new(crate::CandleGpuBackend::cuda()?))
+            }
+            #[cfg(not(feature = "cuda"))]
+            {
+                Err(InferenceError::BackendUnavailable(
+                    "CUDA support was not compiled".into(),
+                ))
+            }
+        }
+        DeviceRequest::Metal => {
+            #[cfg(feature = "metal")]
+            {
+                Ok(Box::new(crate::CandleGpuBackend::metal()?))
+            }
+            #[cfg(not(feature = "metal"))]
+            {
+                Err(InferenceError::BackendUnavailable(
+                    "Metal support was not compiled".into(),
+                ))
+            }
+        }
+        DeviceRequest::Vulkan => Err(InferenceError::BackendUnavailable(
+            "Vulkan adapter is not implemented; use CPU, CUDA or Metal".into(),
+        )),
+    }
+}
+
+
+#[cfg(test)]
+mod backend_resolution_tests {
+    use super::*;
+
+    #[test]
+    fn explicit_cpu_request_never_selects_an_accelerator() {
+        let backend = resolve_execution_backend(DeviceRequest::Cpu)
+            .expect("CPU backend is always available");
+        assert_eq!(backend.capabilities().kind, BackendKind::Cpu);
+    }
+
+    #[test]
+    fn auto_request_always_resolves_to_a_supported_backend() {
+        let backend = resolve_execution_backend(DeviceRequest::Auto)
+            .expect("auto must fall back to the CPU reference backend");
+        assert!(matches!(
+            backend.capabilities().kind,
+            BackendKind::Cpu | BackendKind::Cuda | BackendKind::Metal
+        ));
     }
 }

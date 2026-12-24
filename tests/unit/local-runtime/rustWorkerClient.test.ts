@@ -5,6 +5,7 @@ import { RustWorkerClient, RustWorkerError } from "../../../src/lib/local-runtim
 const fakeWorker = `
 const readline = require("node:readline");
 const input = readline.createInterface({ input: process.stdin });
+const active = new Set();
 input.on("line", (line) => {
   const request = JSON.parse(line);
   let response;
@@ -12,18 +13,36 @@ input.on("line", (line) => {
     response = { v: 1, id: request.id, type: "result", ok: true, result: { status: "ready" } };
   } else if (request.op === "capabilities") {
     response = { v: 1, id: request.id, type: "result", ok: true, result: {
-      backend: process.env.API_KEY || "cpu", supports_i4: true, supports_streaming: false,
-      operations: ["ping", "capabilities", "cancel"]
+      backend: process.env.OMNI_MODEL_DIR || process.env.API_KEY || "cpu", supports_i4: true, supports_streaming: true,
+      operations: ["ping", "capabilities", "cancel", "generate"]
     } };
   } else if (request.op === "cancel") {
+    const cancelled = active.delete(request.target_id);
+    if (cancelled) {
+      process.stdout.write(JSON.stringify({
+        v: 1, id: request.target_id, type: "cancelled", ok: false,
+        error: { code: "generation_cancelled", message: "cancelled" }
+      }) + "\\n");
+    }
     response = { v: 1, id: request.id, type: "result", ok: true, result: {
-      target_id: request.target_id, cancelled: false, state: "idle"
+      target_id: request.target_id, cancelled
     } };
+  } else if (request.op === "generate") {
+    active.add(request.id);
+    process.stdout.write(JSON.stringify({
+      v: 1, id: request.id, type: "token", ok: true, token_id: 65, text: "A"
+    }) + "\\n");
+    setTimeout(() => {
+      if (active.delete(request.id)) {
+        process.stdout.write(JSON.stringify({ v: 1, id: request.id, type: "done", ok: true }) + "\\n");
+      }
+    }, 100);
+    response = undefined;
   } else {
     response = { v: 1, id: request.id, type: "error", ok: false,
       error: { code: "unsupported_operation", message: "unsupported" } };
   }
-  process.stdout.write(JSON.stringify(response) + "\\n");
+  if (response) process.stdout.write(JSON.stringify(response) + "\\n");
 });
 `;
 
@@ -38,7 +57,8 @@ test("starts worker only after ping and capability handshake", async () => {
     const capabilities = await client.start();
     assert.equal(capabilities.backend, "cpu");
     assert.equal(capabilities.supports_i4, true);
-    assert.deepEqual(capabilities.operations, ["ping", "capabilities", "cancel"]);
+    assert.equal(capabilities.supports_streaming, true);
+    assert.deepEqual(capabilities.operations, ["ping", "capabilities", "cancel", "generate"]);
     assert.equal(client.isRunning, true);
   } finally {
     client.stop();
@@ -68,10 +88,7 @@ test("checks advertised operations and validates cancellation arguments", async 
 
   try {
     await client.start();
-    await assert.rejects(
-      client.request("generate"),
-      (error: unknown) => error instanceof RustWorkerError && error.code === "unsupported_operation",
-    );
+    assert.equal(client.capabilities?.operations.includes("generate"), true);
     await assert.rejects(client.request("cancel"), /target_id/);
 
     const response = await client.request("cancel", { target_id: "generation-1" });
@@ -148,4 +165,60 @@ test("fails closed when the worker emits an uncorrelated response id", async () 
     client.start(),
     (error: unknown) => error instanceof RustWorkerError && error.code === "worker_protocol_error",
   );
+});
+
+
+test("streams token events and resolves only after the terminal frame", async () => {
+  const client = new RustWorkerClient({
+    executable: process.execPath,
+    args: ["-e", fakeWorker],
+  });
+  try {
+    await client.start();
+    const tokens: number[] = [];
+    const generation = client.generate(
+      { model_path: "tiny.safetensors", prompt: "A" },
+      (event) => tokens.push(event.token_id),
+    );
+    assert.match(generation.requestId, /^node-/);
+    const terminal = await generation.completion;
+    assert.deepEqual(tokens, [65]);
+    assert.equal(terminal.type, "done");
+  } finally {
+    client.stop();
+  }
+});
+
+
+test("cancels an active streamed generation by its correlated request ID", async () => {
+  const client = new RustWorkerClient({
+    executable: process.execPath,
+    args: ["-e", fakeWorker],
+  });
+  try {
+    await client.start();
+    const generation = client.generate({ model_path: "tiny.safetensors", prompt: "A" }, () => {});
+    const cancellation = await client.cancelGeneration(generation.requestId);
+    assert.equal(cancellation.type, "result");
+    if (cancellation.type === "result") assert.equal(cancellation.result.cancelled, true);
+    const terminal = await generation.completion;
+    assert.equal(terminal.type, "cancelled");
+  } finally {
+    client.stop();
+  }
+});
+
+
+test("maps the configured model directory into the worker allowlist", async () => {
+  const client = new RustWorkerClient({
+    executable: process.execPath,
+    args: ["-e", fakeWorker],
+    env: { PATH: process.env.PATH, OMNIROUTE_RUST_MODEL_DIR: "/opt/omni-models" },
+  });
+  try {
+    const capabilities = await client.start();
+    assert.equal(capabilities.backend, "/opt/omni-models");
+  } finally {
+    client.stop();
+  }
 });

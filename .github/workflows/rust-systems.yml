@@ -2,7 +2,7 @@ name: Rust systems layer
 
 on:
   push:
-    branches: [release/v3.8.52, feat/rust-local-inference-stack]
+    branches: [release/v3.8.52, 'feat/**']
     paths:
       - "rust/**"
       - "src/lib/local-runtime/**"
@@ -35,9 +35,9 @@ jobs:
       - name: Format workspace
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Test
-        run: cargo test --manifest-path rust/Cargo.toml --workspace --all-features
+        run: cargo test --manifest-path rust/Cargo.toml --workspace
       - name: Clippy
-        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
       - name: Minimal binary build
         run: cargo build --manifest-path rust/Cargo.toml -p omni-local --release --no-default-features
 
@@ -50,3 +50,20 @@ jobs:
           node-version: "24"
       - name: Test Node-to-Rust transport and process lifecycle
         run: npx --yes tsx@4.23.13 --test tests/unit/local-runtime/*.test.ts
+
+  metal:
+    # Candle's Metal backend requires Apple's SDK/toolchain and cannot be
+    # meaningfully compiled on the portable Linux runner.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+      - name: Compile Metal inference backend
+        run: cargo check --manifest-path rust/Cargo.toml -p omni-inference --features metal
+      - name: Run inference tests with Metal feature enabled
+        run: cargo test --manifest-path rust/Cargo.toml -p omni-inference --features metal
