@@ -78,3 +78,33 @@ Llama-style decoder, not a claim of broad Hugging Face checkpoint parity.
 Grouped-query attention, quantized Safetensors dtypes, tokenizer model-file
 parsers, sharded index manifests, tied-weight aliases and model-specific
 architectural variants remain unsupported and must fail closed until added.
+
+
+## Standard Hugging Face Llama checkpoints
+
+The loader also accepts an ordinary metadata-free Hugging Face
+LlamaForCausalLM Safetensors file when a sibling config.json is present.
+Common Transformers names are mapped to the internal Llama decoder names,
+including embeddings, attention projections, layer norms, MLP projections,
+and lm_head. When lm_head is omitted because embeddings are tied, the output
+projection aliases the embedding matrix.
+
+Build the worker with the optional hf-tokenizers feature to load a sibling
+tokenizer.json using the Hugging Face tokenizers library. The worker confines
+that file to the checkpoint directory and caps it at 32 MiB. The byte tokenizer
+remains intended only for synthetic fixtures.
+
+Current compatibility is intentionally bounded:
+- One unsharded model.safetensors file; sharded index files are not loaded yet.
+- Llama dense multi-head attention only; grouped-query attention is rejected.
+- F32, F16 and BF16 tensors only.
+- Llama architecture and standard Transformers parameter names listed above.
+- RoPE scaling variants, quantized weights, adapters and non-Llama architectures
+  are not claimed as supported.
+
+The optional CUDA workflow requires a self-hosted runner labelled
+linux/x64/cuda and is manually dispatched. It fails if NVIDIA hardware or the
+explicit CUDA backend is unavailable, runs mandatory CPU-vs-CUDA numerical
+parity, and executes the cached projection benchmark. The benchmark reports
+only its measured projection workload; it is not an end-to-end generation
+throughput claim.
