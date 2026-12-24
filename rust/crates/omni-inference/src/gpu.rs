@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 
 const DEFAULT_WEIGHT_CACHE_BYTES: usize = 256 * 1024 * 1024;
 
+#[derive(Debug)]
 struct CachedWeight {
     tensor: Arc<CandleTensor>,
     // Retaining exact host bits makes hash collisions harmless.
@@ -23,7 +24,7 @@ struct CachedWeight {
     accounted_bytes: usize,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct WeightCache {
     entries: HashMap<u64, CachedWeight>,
     lru: VecDeque<u64>,
