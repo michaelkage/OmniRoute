@@ -44,10 +44,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let cpu_median = measure(&cpu, &input, &weights)?;
     let gpu_median = measure(gpu.as_ref(), &input, &weights)?;
+    let (cache_hits, cache_uploads, cache_bytes) = gpu
+        .weight_cache_stats()
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
     println!("projection_shape=[1,{FEATURES}]x[{FEATURES},{FEATURES}]");
     println!("samples={SAMPLES} warmup={WARMUP} cache=enabled");
     println!("cpu_median_us={}", cpu_median.as_micros());
     println!("cuda_median_us={}", gpu_median.as_micros());
+    println!("cuda_weight_cache_hits={cache_hits}");
+    println!("cuda_weight_cache_uploads={cache_uploads}");
+    println!("cuda_weight_cache_accounted_bytes={cache_bytes}");
+    if cache_uploads != 1 || cache_hits < (WARMUP + SAMPLES - 1) as u64 {
+        return Err(std::io::Error::other("persistent CUDA weight cache did not hit on repeated projections").into());
+    }
     println!(
         "cuda_over_cpu={:.3}x",
         cpu_median.as_secs_f64() / gpu_median.as_secs_f64()
