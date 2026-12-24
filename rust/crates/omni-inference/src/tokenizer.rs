@@ -89,7 +89,6 @@ impl Tokenizer for ByteTokenizer {
     }
 }
 
-
 /// Hugging Face tokenizer.json adapter. Enable the hf-tokenizers Cargo feature
 /// to use the upstream tokenizers implementation for BPE and Unigram models.
 #[cfg(feature = "hf-tokenizers")]
@@ -117,10 +116,12 @@ impl HuggingFaceTokenizer {
 #[cfg(feature = "hf-tokenizers")]
 impl Tokenizer for HuggingFaceTokenizer {
     fn encode(&self, text: &str) -> Result<Vec<u32>, InferenceError> {
-        self.inner.encode(text, true).map(|encoding| encoding.get_ids().to_vec())
-            .map_err(|error| InferenceError::InvalidModel(format!(
-                "Hugging Face tokenization failed: {error}"
-            )))
+        self.inner
+            .encode(text, true)
+            .map(|encoding| encoding.get_ids().to_vec())
+            .map_err(|error| {
+                InferenceError::InvalidModel(format!("Hugging Face tokenization failed: {error}"))
+            })
     }
 
     fn decode(&self, tokens: &[u32]) -> Result<String, InferenceError> {
