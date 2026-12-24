@@ -1,7 +1,7 @@
 use omni_inference::{
     load_safetensors_model, ArchitectureRegistry, AutoregressiveGreedyGenerator, ByteTokenizer,
-    CancellationToken, EventSink, GenerationConfig, GenerationEvent, InferenceError,
-    ModelLoadLimits, TokenizerRegistry,
+    CancellationToken, CpuBackend, EventSink, ExecutionBackend, GenerationConfig,
+    GenerationEvent, InferenceError, ModelLoadLimits, TokenizerRegistry,
 };
 #[cfg(any(feature = "cuda", feature = "metal"))]
 use omni_inference::{resolve_execution_backend, DeviceRequest};
@@ -137,6 +137,33 @@ fn accelerator_logits_match_cpu(
         }
         Err(error) => return Err(Box::new(error)),
     };
+
+    // Exercise a nontrivial dense projection independently of the tiny
+    // fixture's two-wide hidden dimension.
+    let projection_input: Vec<f32> = (0..64)
+        .map(|index| ((index as f32) * 0.017).sin())
+        .collect();
+    let projection_weights: Vec<f32> = (0..64 * 64)
+        .map(|index| ((index as f32) * 0.0031).cos() * 0.02)
+        .collect();
+    let cpu_projection = CpuBackend.linear_f32(
+        &projection_input,
+        &projection_weights,
+        64,
+        64,
+    )?;
+    let accelerator_projection = accelerator.linear_f32(
+        &projection_input,
+        &projection_weights,
+        64,
+        64,
+    )?;
+    for (index, (cpu, gpu)) in cpu_projection.iter().zip(&accelerator_projection).enumerate() {
+        assert!(
+            (cpu - gpu).abs() <= 1.0e-4,
+            "accelerator projection value {index} differs: CPU={cpu}, accelerator={gpu}"
+        );
+    }
 
     let cpu_fixture = write_binary_fixture()?;
     let cpu_model = load_safetensors_model(&cpu_fixture.0, ModelLoadLimits::default())?;
