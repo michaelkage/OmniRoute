@@ -144,7 +144,10 @@ pub fn load_safetensors_model(
                 ))
             })?;
         let canonical_name = map_hugging_face_tensor_name(name).unwrap_or_else(|| name.clone());
-        if descriptors.insert(canonical_name.clone(), descriptor).is_some() {
+        if descriptors
+            .insert(canonical_name.clone(), descriptor)
+            .is_some()
+        {
             return Err(InferenceError::InvalidModel(format!(
                 "multiple checkpoint tensors map to {canonical_name}"
             )));
@@ -226,9 +229,12 @@ pub fn load_safetensors_model(
     }
     if !tensors.contains_key("output.weight") {
         if let Some(embedding) = tensors.get("tok_embeddings.weight").cloned() {
-            let shape = tensor_shapes.get("tok_embeddings.weight").cloned().ok_or_else(|| {
-                InferenceError::InvalidModel("tied embedding tensor shape is missing".into())
-            })?;
+            let shape = tensor_shapes
+                .get("tok_embeddings.weight")
+                .cloned()
+                .ok_or_else(|| {
+                    InferenceError::InvalidModel("tied embedding tensor shape is missing".into())
+                })?;
             tensors.insert("output.weight".into(), embedding);
             tensor_shapes.insert("output.weight".into(), shape);
         }
@@ -240,47 +246,63 @@ pub fn load_safetensors_model(
     })
 }
 
-
 /// Read the standard Hugging Face config.json beside the checkpoint. The
 /// current decoder accepts dense multi-head Llama layouts; GQA is rejected.
 fn load_hugging_face_config(model_path: &Path) -> Result<ModelConfig, InferenceError> {
     let config_path = model_path.with_file_name("config.json");
     let metadata = std::fs::metadata(&config_path)?;
     if metadata.len() > MAX_HEADER_BYTES as u64 {
-        return Err(InferenceError::InvalidModel("Hugging Face config.json exceeds 1 MiB".into()));
+        return Err(InferenceError::InvalidModel(
+            "Hugging Face config.json exceeds 1 MiB".into(),
+        ));
     }
     let bytes = std::fs::read(&config_path)?;
     let value: Value = serde_json::from_slice(&bytes).map_err(|error| {
         InferenceError::InvalidModel(format!("Hugging Face config.json is invalid: {error}"))
     })?;
-    let model_type = value.get("model_type").and_then(Value::as_str).unwrap_or("");
+    let model_type = value
+        .get("model_type")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     if model_type != "llama" {
         return Err(InferenceError::InvalidModel(format!(
             "Hugging Face model_type {model_type:?} is not supported by the Llama decoder"
         )));
     }
-    if value.get("rope_scaling").is_some_and(|scaling| !scaling.is_null()) {
+    if value
+        .get("rope_scaling")
+        .is_some_and(|scaling| !scaling.is_null())
+    {
         return Err(InferenceError::InvalidModel(
-            "Hugging Face Llama rope_scaling variants are not yet supported".into()
+            "Hugging Face Llama rope_scaling variants are not yet supported".into(),
         ));
     }
     let number = |key: &str| -> Result<usize, InferenceError> {
-        value.get(key).and_then(Value::as_u64)
+        value
+            .get(key)
+            .and_then(Value::as_u64)
             .and_then(|number| usize::try_from(number).ok())
             .filter(|number| *number > 0)
-            .ok_or_else(|| InferenceError::InvalidModel(format!(
-                "Hugging Face config field {key} is missing or invalid"
-            )))
+            .ok_or_else(|| {
+                InferenceError::InvalidModel(format!(
+                    "Hugging Face config field {key} is missing or invalid"
+                ))
+            })
     };
     let num_heads = number("num_attention_heads")?;
-    let kv_heads = value.get("num_key_value_heads").and_then(Value::as_u64)
-        .and_then(|number| usize::try_from(number).ok()).unwrap_or(num_heads);
+    let kv_heads = value
+        .get("num_key_value_heads")
+        .and_then(Value::as_u64)
+        .and_then(|number| usize::try_from(number).ok())
+        .unwrap_or(num_heads);
     if kv_heads != num_heads {
         return Err(InferenceError::InvalidModel(
             "Llama grouped-query attention is not yet supported; num_key_value_heads must equal num_attention_heads".into()
         ));
     }
-    let eos_token_id = value.get("eos_token_id").and_then(Value::as_u64)
+    let eos_token_id = value
+        .get("eos_token_id")
+        .and_then(Value::as_u64)
         .and_then(|id| u32::try_from(id).ok());
     Ok(ModelConfig {
         architecture: "llama".into(),
@@ -290,13 +312,22 @@ fn load_hugging_face_config(model_path: &Path) -> Result<ModelConfig, InferenceE
         intermediate_size: number("intermediate_size")?,
         num_heads,
         num_layers: number("num_hidden_layers")?,
-        max_sequence_length: value.get("max_position_embeddings").and_then(Value::as_u64)
-            .and_then(|number| usize::try_from(number).ok()).filter(|number| *number > 0)
+        max_sequence_length: value
+            .get("max_position_embeddings")
+            .and_then(Value::as_u64)
+            .and_then(|number| usize::try_from(number).ok())
+            .filter(|number| *number > 0)
             .unwrap_or(2048),
-        rope_theta: value.get("rope_theta").and_then(Value::as_f64)
-            .map(|theta| theta as f32).unwrap_or_else(default_rope_theta),
-        rms_norm_eps: value.get("rms_norm_eps").and_then(Value::as_f64)
-            .map(|epsilon| epsilon as f32).unwrap_or(1.0e-6),
+        rope_theta: value
+            .get("rope_theta")
+            .and_then(Value::as_f64)
+            .map(|theta| theta as f32)
+            .unwrap_or_else(default_rope_theta),
+        rms_norm_eps: value
+            .get("rms_norm_eps")
+            .and_then(Value::as_f64)
+            .map(|epsilon| epsilon as f32)
+            .unwrap_or(1.0e-6),
         eos_token_id,
     })
 }
@@ -509,6 +540,9 @@ mod hugging_face_mapping_tests {
             map_hugging_face_tensor_name("lm_head.weight").as_deref(),
             Some("output.weight")
         );
-        assert_eq!(map_hugging_face_tensor_name("model.layers.0.self_attn.rotary_emb.inv_freq"), None);
+        assert_eq!(
+            map_hugging_face_tensor_name("model.layers.0.self_attn.rotary_emb.inv_freq"),
+            None
+        );
     }
 }
