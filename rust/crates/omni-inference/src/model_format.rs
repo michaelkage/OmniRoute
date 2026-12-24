@@ -117,17 +117,16 @@ pub fn load_safetensors_model(
         .ok_or_else(|| {
             InferenceError::InvalidModel("Safetensors __metadata__ is missing".into())
         })?;
-    let config_json = metadata
+    let config = if let Some(config_json) = metadata
         .get(SAFETENSORS_CONFIG_METADATA_KEY)
         .and_then(Value::as_str)
-        .ok_or_else(|| {
-            InferenceError::InvalidModel(format!(
-                "Safetensors metadata key {SAFETENSORS_CONFIG_METADATA_KEY} is missing"
-            ))
-        })?;
-    let config: ModelConfig = serde_json::from_str(config_json).map_err(|error| {
-        InferenceError::InvalidModel(format!("model config metadata is invalid: {error}"))
-    })?;
+    {
+        serde_json::from_str::<ModelConfig>(config_json).map_err(|error| {
+            InferenceError::InvalidModel(format!("model config metadata is invalid: {error}"))
+        })?
+    } else {
+        load_hugging_face_config(path)?
+    };
     validate_config(&config)?;
 
     let mut descriptors = BTreeMap::new();
@@ -141,7 +140,12 @@ pub fn load_safetensors_model(
                     "tensor descriptor {name} is invalid: {error}"
                 ))
             })?;
-        descriptors.insert(name.clone(), descriptor);
+        let canonical_name = map_hugging_face_tensor_name(name).unwrap_or_else(|| name.clone());
+        if descriptors.insert(canonical_name.clone(), descriptor).is_some() {
+            return Err(InferenceError::InvalidModel(format!(
+                "multiple checkpoint tensors map to {canonical_name}"
+            )));
+        }
     }
     if descriptors.is_empty() || descriptors.len() > limits.max_tensor_count {
         return Err(InferenceError::InvalidModel(
@@ -217,11 +221,102 @@ pub fn load_safetensors_model(
         tensor_shapes.insert(name.clone(), descriptor.shape);
         tensors.insert(name, values);
     }
+    if !tensors.contains_key("output.weight") {
+        if let Some(embedding) = tensors.get("tok_embeddings.weight").cloned() {
+            let shape = tensor_shapes.get("tok_embeddings.weight").cloned().ok_or_else(|| {
+                InferenceError::InvalidModel("tied embedding tensor shape is missing".into())
+            })?;
+            tensors.insert("output.weight".into(), embedding);
+            tensor_shapes.insert("output.weight".into(), shape);
+        }
+    }
     Ok(LoadedModel {
         config,
         tensors,
         tensor_shapes,
     })
+}
+
+
+/// Read the standard Hugging Face config.json beside the checkpoint. The
+/// current decoder accepts dense multi-head Llama layouts; GQA is rejected.
+fn load_hugging_face_config(model_path: &Path) -> Result<ModelConfig, InferenceError> {
+    let config_path = model_path.with_file_name("config.json");
+    let metadata = std::fs::metadata(&config_path)?;
+    if metadata.len() > MAX_HEADER_BYTES as u64 {
+        return Err(InferenceError::InvalidModel("Hugging Face config.json exceeds 1 MiB".into()));
+    }
+    let bytes = std::fs::read(&config_path)?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|error| {
+        InferenceError::InvalidModel(format!("Hugging Face config.json is invalid: {error}"))
+    })?;
+    let model_type = value.get("model_type").and_then(Value::as_str).unwrap_or("");
+    if model_type != "llama" {
+        return Err(InferenceError::InvalidModel(format!(
+            "Hugging Face model_type {model_type:?} is not supported by the Llama decoder"
+        )));
+    }
+    let number = |key: &str| -> Result<usize, InferenceError> {
+        value.get(key).and_then(Value::as_u64)
+            .and_then(|number| usize::try_from(number).ok())
+            .filter(|number| *number > 0)
+            .ok_or_else(|| InferenceError::InvalidModel(format!(
+                "Hugging Face config field {key} is missing or invalid"
+            )))
+    };
+    let num_heads = number("num_attention_heads")?;
+    let kv_heads = value.get("num_key_value_heads").and_then(Value::as_u64)
+        .and_then(|number| usize::try_from(number).ok()).unwrap_or(num_heads);
+    if kv_heads != num_heads {
+        return Err(InferenceError::InvalidModel(
+            "Llama grouped-query attention is not yet supported; num_key_value_heads must equal num_attention_heads".into()
+        ));
+    }
+    let eos_token_id = value.get("eos_token_id").and_then(Value::as_u64)
+        .and_then(|id| u32::try_from(id).ok());
+    Ok(ModelConfig {
+        architecture: "llama".into(),
+        tokenizer_id: "hf-tokenizer-json".into(),
+        vocab_size: number("vocab_size")?,
+        hidden_size: number("hidden_size")?,
+        intermediate_size: number("intermediate_size")?,
+        num_heads,
+        num_layers: number("num_hidden_layers")?,
+        max_sequence_length: value.get("max_position_embeddings").and_then(Value::as_u64)
+            .and_then(|number| usize::try_from(number).ok()).filter(|number| *number > 0)
+            .unwrap_or(2048),
+        rope_theta: value.get("rope_theta").and_then(Value::as_f64)
+            .map(|theta| theta as f32).unwrap_or_else(default_rope_theta),
+        eos_token_id,
+    })
+}
+
+/// Canonicalize common Transformers LlamaForCausalLM tensor names.
+fn map_hugging_face_tensor_name(name: &str) -> Option<String> {
+    match name {
+        "model.embed_tokens.weight" => return Some("tok_embeddings.weight".into()),
+        "model.norm.weight" => return Some("norm.weight".into()),
+        "lm_head.weight" => return Some("output.weight".into()),
+        _ => {}
+    }
+    let rest = name.strip_prefix("model.layers.")?;
+    let (index, suffix) = rest.split_once('.')?;
+    if index.parse::<usize>().is_err() {
+        return None;
+    }
+    let mapped = match suffix {
+        "input_layernorm.weight" => "attention_norm.weight",
+        "self_attn.q_proj.weight" => "attention.wq.weight",
+        "self_attn.k_proj.weight" => "attention.wk.weight",
+        "self_attn.v_proj.weight" => "attention.wv.weight",
+        "self_attn.o_proj.weight" => "attention.wo.weight",
+        "post_attention_layernorm.weight" => "ffn_norm.weight",
+        "mlp.gate_proj.weight" => "feed_forward.w1.weight",
+        "mlp.down_proj.weight" => "feed_forward.w2.weight",
+        "mlp.up_proj.weight" => "feed_forward.w3.weight",
+        _ => return None,
+    };
+    Some(format!("layers.{index}.{mapped}"))
 }
 
 /// Compatibility name retained for the local runtime while the on-disk format
