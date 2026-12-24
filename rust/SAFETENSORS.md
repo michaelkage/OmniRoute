@@ -100,8 +100,8 @@ Current compatibility is intentionally bounded:
 - Llama dense multi-head attention only; grouped-query attention is rejected.
 - F32, F16 and BF16 tensors only.
 - Llama architecture and standard Transformers parameter names listed above.
-- RoPE scaling variants, quantized weights, adapters and non-Llama architectures
-  are not claimed as supported.
+- RoPE scaling variants, quantized weights, adapters, biased projections,
+  non-SiLU activations and non-Llama architectures are not claimed as supported.
 
 The optional CUDA workflow requires a self-hosted runner labelled
 linux/x64/cuda and is manually dispatched. It fails if NVIDIA hardware or the
