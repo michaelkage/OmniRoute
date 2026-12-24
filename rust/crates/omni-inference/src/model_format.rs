@@ -23,12 +23,17 @@ pub struct ModelConfig {
     pub max_sequence_length: usize,
     #[serde(default = "default_rope_theta")]
     pub rope_theta: f32,
+    #[serde(default = "default_rms_norm_eps")]
+    pub rms_norm_eps: f32,
     #[serde(default)]
     pub eos_token_id: Option<u32>,
 }
 
 fn default_rope_theta() -> f32 {
     10_000.0
+}
+fn default_rms_norm_eps() -> f32 {
+    1.0e-5
 }
 fn default_tokenizer_id() -> String {
     "byte".to_string()
@@ -127,6 +132,9 @@ pub fn load_safetensors_model(
     let mut descriptors = BTreeMap::new();
     for (name, value) in root {
         if name == "__metadata__" {
+            continue;
+        }
+        if name.ends_with("rotary_emb.inv_freq") {
             continue;
         }
         let descriptor: TensorMetadata =
@@ -251,6 +259,11 @@ fn load_hugging_face_config(model_path: &Path) -> Result<ModelConfig, InferenceE
             "Hugging Face model_type {model_type:?} is not supported by the Llama decoder"
         )));
     }
+    if value.get("rope_scaling").is_some_and(|scaling| !scaling.is_null()) {
+        return Err(InferenceError::InvalidModel(
+            "Hugging Face Llama rope_scaling variants are not yet supported".into()
+        ));
+    }
     let number = |key: &str| -> Result<usize, InferenceError> {
         value.get(key).and_then(Value::as_u64)
             .and_then(|number| usize::try_from(number).ok())
@@ -282,6 +295,8 @@ fn load_hugging_face_config(model_path: &Path) -> Result<ModelConfig, InferenceE
             .unwrap_or(2048),
         rope_theta: value.get("rope_theta").and_then(Value::as_f64)
             .map(|theta| theta as f32).unwrap_or_else(default_rope_theta),
+        rms_norm_eps: value.get("rms_norm_eps").and_then(Value::as_f64)
+            .map(|epsilon| epsilon as f32).unwrap_or(1.0e-6),
         eos_token_id,
     })
 }
@@ -449,6 +464,11 @@ fn validate_config(config: &ModelConfig) -> Result<(), InferenceError> {
     {
         return Err(InferenceError::InvalidModel(
             "hidden size must divide evenly into heads with even head dimensions".into(),
+        ));
+    }
+    if !config.rms_norm_eps.is_finite() || config.rms_norm_eps <= 0.0 {
+        return Err(InferenceError::InvalidModel(
+            "rms_norm_eps must be finite and positive".into(),
         ));
     }
     if !config.rope_theta.is_finite() || config.rope_theta <= 1.0 {
