@@ -1,12 +1,14 @@
 use omni_inference::{
     load_safetensors_model, ArchitectureRegistry, AutoregressiveGreedyGenerator, ByteTokenizer,
-    resolve_execution_backend, CancellationToken, DeviceRequest, EventSink, GenerationConfig,
-    GenerationEvent, InferenceError, ModelLoadLimits, TokenizerRegistry,
+    CancellationToken, EventSink, GenerationConfig, GenerationEvent, InferenceError,
+    ModelLoadLimits, TokenizerRegistry,
 };
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(any(feature = "cuda", feature = "metal"))]
+use omni_inference::{resolve_execution_backend, DeviceRequest};
 
 const FIXTURE: &[u8] = include_bytes!("fixtures/tiny-transformer.safetensors");
 static NEXT_FILE: AtomicU64 = AtomicU64::new(1);
