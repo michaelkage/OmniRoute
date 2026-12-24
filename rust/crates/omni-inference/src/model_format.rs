@@ -111,14 +111,9 @@ pub fn load_safetensors_model(
     let root = header.as_object().ok_or_else(|| {
         InferenceError::InvalidModel("Safetensors header must be a JSON object".into())
     })?;
-    let metadata = root
-        .get("__metadata__")
-        .and_then(Value::as_object)
-        .ok_or_else(|| {
-            InferenceError::InvalidModel("Safetensors __metadata__ is missing".into())
-        })?;
+    let metadata = root.get("__metadata__").and_then(Value::as_object);
     let config = if let Some(config_json) = metadata
-        .get(SAFETENSORS_CONFIG_METADATA_KEY)
+        .and_then(|metadata| metadata.get(SAFETENSORS_CONFIG_METADATA_KEY))
         .and_then(Value::as_str)
     {
         serde_json::from_str::<ModelConfig>(config_json).map_err(|error| {
