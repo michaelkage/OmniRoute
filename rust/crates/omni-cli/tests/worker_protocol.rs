@@ -133,7 +133,8 @@ fn worker_answers_ping_and_capabilities() -> Result<(), Box<dyn std::error::Erro
     assert_eq!(frames[0]["id"], "p1");
     assert_eq!(frames[0]["result"]["status"], "ready");
     assert_eq!(frames[1]["id"], "c1");
-    assert_eq!(frames[1]["result"]["backend"], "cpu");
+    assert_eq!(frames[1]["result"]["backend"], "auto");
+    assert_eq!(frames[1]["result"]["fallback_backend"], "cpu");
     assert!(frames[1]["result"]["operations"]
         .as_array()
         .is_some_and(|ops| ops.iter().any(|op| op == "generate")));
