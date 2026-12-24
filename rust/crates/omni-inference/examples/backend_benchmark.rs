@@ -1,4 +1,4 @@
-use omni_inference::{resolve_execution_backend, CpuBackend, DeviceRequest, ExecutionBackend};
+use omni_inference::{CandleGpuBackend, CpuBackend, ExecutionBackend};
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
@@ -37,13 +37,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
 
     let cpu = CpuBackend;
-    let gpu = resolve_execution_backend(DeviceRequest::Cuda)?;
-    if !matches!(gpu.capabilities().kind, omni_inference::BackendKind::Cuda) {
-        return Err("explicit CUDA request did not produce a CUDA backend".into());
-    }
+    let gpu = CandleGpuBackend::cuda()?;
 
     let cpu_median = measure(&cpu, &input, &weights)?;
-    let gpu_median = measure(gpu.as_ref(), &input, &weights)?;
+    let gpu_median = measure(&gpu, &input, &weights)?;
     let (cache_hits, cache_uploads, cache_bytes) = gpu
         .weight_cache_stats()
         .map_err(|error| std::io::Error::other(error.to_string()))?;
