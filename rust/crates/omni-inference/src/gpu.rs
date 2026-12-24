@@ -29,6 +29,8 @@ struct WeightCache {
     entries: HashMap<u64, CachedWeight>,
     lru: VecDeque<u64>,
     used_bytes: usize,
+    hits: u64,
+    uploads: u64,
 }
 
 impl WeightCache {
@@ -103,6 +105,14 @@ impl CandleGpuBackend {
         self.device.as_ref()
     }
 
+    /// Returns cache hits, device uploads and accounted host+device bytes.
+    pub fn weight_cache_stats(&self) -> Result<(u64, u64, usize), InferenceError> {
+        let cache = self.weight_cache.lock().map_err(|_| {
+            InferenceError::BackendUnavailable("GPU weight cache lock poisoned".into())
+        })?;
+        Ok((cache.hits, cache.uploads, cache.used_bytes))
+    }
+
     fn weight_key(weights: &[f32], output_features: usize, input_features: usize) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         output_features.hash(&mut hasher);
@@ -131,6 +141,7 @@ impl CandleGpuBackend {
                 && entry.host_bits == host_bits
             {
                 let tensor = Arc::clone(&entry.tensor);
+                cache.hits = cache.hits.saturating_add(1);
                 cache.touch(key);
                 return Ok(tensor);
             }
@@ -147,6 +158,7 @@ impl CandleGpuBackend {
             InferenceError::BackendUnavailable(format!("GPU weight upload failed: {error}"))
         })?;
         let tensor = Arc::new(tensor);
+        cache.uploads = cache.uploads.saturating_add(1);
 
         // Account for both the exact host-side collision guard and device
         // tensor payload. Oversized entries are used once and not retained.
