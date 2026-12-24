@@ -219,7 +219,8 @@ fn loads_metadata_free_hugging_face_llama_checkpoint() -> Result<(), Box<dyn std
         "max_position_embeddings": source_config["max_sequence_length"],
         "rope_theta": source_config["rope_theta"],
         "rms_norm_eps": 1.0e-6,
-        "eos_token_id": source_config["eos_token_id"]
+        "eos_token_id": source_config["eos_token_id"],
+        "tie_word_embeddings": true
     });
 
     let directory = std::env::temp_dir().join(format!(
@@ -244,6 +245,9 @@ fn loads_metadata_free_hugging_face_llama_checkpoint() -> Result<(), Box<dyn std
     let mut payload = Vec::new();
 
     for (name, values) in tensors {
+        if name == "output.weight" {
+            continue;
+        }
         let hf_name = if name == "tok_embeddings.weight" {
             "model.embed_tokens.weight".to_string()
         } else if name == "norm.weight" {
@@ -303,6 +307,7 @@ fn loads_metadata_free_hugging_face_llama_checkpoint() -> Result<(), Box<dyn std
     assert_eq!(model.config.tokenizer_id, "hf-tokenizer-json");
     assert_eq!(model.config.rms_norm_eps, 1.0e-6);
     assert!(model.tensors.contains_key("tok_embeddings.weight"));
+    assert!(model.tensors.contains_key("output.weight"));
     assert!(model.tensors.contains_key("layers.0.attention.wq.weight"));
 
     let decoder = ArchitectureRegistry::new().build(model, 4096)?;
