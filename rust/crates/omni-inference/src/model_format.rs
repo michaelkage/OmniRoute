@@ -266,7 +266,8 @@ fn load_hugging_face_config(model_path: &Path) -> Result<ModelConfig, InferenceE
     }
     let file = std::fs::File::open(&config_path)?;
     let mut bytes = Vec::new();
-    file.take(MAX_HEADER_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    file.take(MAX_HEADER_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
     if bytes.len() > MAX_HEADER_BYTES {
         return Err(InferenceError::InvalidModel(
             "Hugging Face config.json exceeds 1 MiB".into(),
