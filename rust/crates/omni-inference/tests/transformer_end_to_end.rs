@@ -1,7 +1,7 @@
 use omni_inference::{
     load_safetensors_model, ArchitectureRegistry, AutoregressiveGreedyGenerator, ByteTokenizer,
-    CancellationToken, EventSink, GenerationConfig, GenerationEvent, InferenceError,
-    ModelLoadLimits, TokenizerRegistry,
+    resolve_execution_backend, CancellationToken, DeviceRequest, EventSink, GenerationConfig,
+    GenerationEvent, InferenceError, ModelLoadLimits, TokenizerRegistry,
 };
 use std::fs;
 use std::io::Write;
@@ -121,4 +121,52 @@ fn tokenizer_registry_rejects_duplicates_and_unknown_ids() -> Result<(), Box<dyn
     assert!(registry.register("bytes", ByteTokenizer).is_err());
     assert!(registry.resolve("missing").is_err());
     Ok(())
+}
+
+
+#[cfg(any(feature = "cuda", feature = "metal"))]
+fn accelerator_logits_match_cpu(
+    request: DeviceRequest,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let accelerator = match resolve_execution_backend(request) {
+        Ok(backend) => backend,
+        Err(error) => {
+            eprintln!("Skipping accelerator parity test: {error}");
+            return Ok(());
+        }
+    };
+
+    let cpu_fixture = write_binary_fixture()?;
+    let cpu_model = load_safetensors_model(&cpu_fixture.0, ModelLoadLimits::default())?;
+    let registry = ArchitectureRegistry::new();
+    let cpu_decoder = registry.build(cpu_model, 4096)?;
+    let cpu_logits = cpu_decoder.next_token_logits(&[65])?;
+
+    let gpu_fixture = write_binary_fixture()?;
+    let gpu_model = load_safetensors_model(&gpu_fixture.0, ModelLoadLimits::default())?;
+    let gpu_decoder = registry.build_with_backend(gpu_model, 4096, accelerator)?;
+    let accelerator_logits = gpu_decoder.next_token_logits(&[65])?;
+
+    assert_eq!(cpu_logits.len(), accelerator_logits.len());
+    for (index, (cpu, gpu)) in cpu_logits.iter().zip(&accelerator_logits).enumerate() {
+        assert!(
+            (cpu - gpu).abs() <= 1.0e-4,
+            "accelerator logit {index} differs: CPU={cpu}, accelerator={gpu}"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(feature = "metal")]
+#[test]
+fn metal_transformer_logits_match_cpu_when_device_is_available(
+) -> Result<(), Box<dyn std::error::Error>> {
+    accelerator_logits_match_cpu(DeviceRequest::Metal)
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn cuda_transformer_logits_match_cpu_when_device_is_available(
+) -> Result<(), Box<dyn std::error::Error>> {
+    accelerator_logits_match_cpu(DeviceRequest::Cuda)
 }
