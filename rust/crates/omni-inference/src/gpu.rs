@@ -46,12 +46,7 @@ impl WeightCache {
         self.lru.retain(|candidate| *candidate != key);
     }
 
-    fn insert(
-        &mut self,
-        key: u64,
-        entry: CachedWeight,
-        limit: usize,
-    ) {
+    fn insert(&mut self, key: u64, entry: CachedWeight, limit: usize) {
         self.remove(key);
         while self.used_bytes.saturating_add(entry.accounted_bytes) > limit {
             let Some(oldest) = self.lru.pop_front() else {
@@ -231,7 +226,11 @@ impl ExecutionBackend for CandleGpuBackend {
         let mut dense_weights = Vec::with_capacity(weights.elements);
         for index in 0..weights.elements {
             let packed = weights.data[index / 2];
-            let nibble = if index % 2 == 0 { packed & 0x0f } else { packed >> 4 };
+            let nibble = if index % 2 == 0 {
+                packed & 0x0f
+            } else {
+                packed >> 4
+            };
             let signed = if nibble & 0x08 != 0 {
                 i32::from(nibble) - 16
             } else {
@@ -240,17 +239,20 @@ impl ExecutionBackend for CandleGpuBackend {
             dense_weights.push(signed as f32 * weights.scale);
         }
 
-        let lhs = CandleTensor::from_vec(input.values.clone(), (batch, input_features), self.device())
-            .map_err(|error| {
-                InferenceError::BackendUnavailable(format!("GPU input upload failed: {error}"))
-            })?;
+        let lhs =
+            CandleTensor::from_vec(input.values.clone(), (batch, input_features), self.device())
+                .map_err(|error| {
+                    InferenceError::BackendUnavailable(format!("GPU input upload failed: {error}"))
+                })?;
         let rhs = self.cached_weight(&dense_weights, output_features, input_features)?;
         let output = lhs
             .matmul(&rhs.t().map_err(|error| {
                 InferenceError::BackendUnavailable(format!("GPU weight transpose failed: {error}"))
             })?)
             .map_err(|error| {
-                InferenceError::BackendUnavailable(format!("GPU matrix multiplication failed: {error}"))
+                InferenceError::BackendUnavailable(format!(
+                    "GPU matrix multiplication failed: {error}"
+                ))
             })?;
         let values = output
             .flatten_all()
@@ -302,7 +304,9 @@ impl ExecutionBackend for CandleGpuBackend {
             .flatten_all()
             .and_then(|flat| flat.to_vec1::<f32>())
             .map_err(|error| {
-                InferenceError::BackendUnavailable(format!("GPU projection download failed: {error}"))
+                InferenceError::BackendUnavailable(format!(
+                    "GPU projection download failed: {error}"
+                ))
             })
     }
 }
