@@ -52,7 +52,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cuda_weight_cache_uploads={cache_uploads}");
     println!("cuda_weight_cache_accounted_bytes={cache_bytes}");
     if cache_uploads != 1 || cache_hits < (WARMUP + SAMPLES - 1) as u64 {
-        return Err(std::io::Error::other("persistent CUDA weight cache did not hit on repeated projections").into());
+        return Err(std::io::Error::other(
+            "persistent CUDA weight cache did not hit on repeated projections",
+        )
+        .into());
     }
     println!(
         "cuda_over_cpu={:.3}x",
