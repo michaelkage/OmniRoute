@@ -307,6 +307,22 @@ fn load_hugging_face_config(model_path: &Path) -> Result<ModelConfig, InferenceE
             "Hugging Face Llama rope_scaling variants are not yet supported".into(),
         ));
     }
+    let hidden_act = value
+        .get("hidden_act")
+        .and_then(Value::as_str)
+        .unwrap_or("silu");
+    if hidden_act != "silu" {
+        return Err(InferenceError::InvalidModel(format!(
+            "Hugging Face Llama activation {hidden_act:?} is unsupported; expected silu"
+        )));
+    }
+    if value.get("attention_bias").and_then(Value::as_bool) == Some(true)
+        || value.get("mlp_bias").and_then(Value::as_bool) == Some(true)
+    {
+        return Err(InferenceError::InvalidModel(
+            "Hugging Face Llama bias projections are not supported".into(),
+        ));
+    }
     let number = |key: &str| -> Result<usize, InferenceError> {
         value
             .get(key)
