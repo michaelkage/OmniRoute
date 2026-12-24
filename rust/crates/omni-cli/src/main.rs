@@ -1,11 +1,11 @@
+#[cfg(feature = "hf-tokenizers")]
+use omni_inference::HuggingFaceTokenizer;
 use omni_inference::{
     load_safetensors_model, resolve_execution_backend, ArchitectureRegistry,
     AutoregressiveGreedyGenerator, BackendKind, ByteTokenizer, CancellationToken, CpuBackend,
     DeviceRequest, EventSink, ExecutionBackend, GenerationConfig, GenerationEvent, InferenceError,
     ModelLoadLimits, Tokenizer, TokenizerRegistry,
 };
-#[cfg(feature = "hf-tokenizers")]
-use omni_inference::HuggingFaceTokenizer;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
@@ -176,24 +176,24 @@ fn spawn_generation(
                 #[cfg(feature = "hf-tokenizers")]
                 {
                     let model_directory = model_path.parent().ok_or_else(|| {
-                        InferenceError::InvalidModel("model checkpoint has no parent directory".into())
+                        InferenceError::InvalidModel(
+                            "model checkpoint has no parent directory".into(),
+                        )
                     })?;
-                    let tokenizer_path = std::fs::canonicalize(model_directory.join("tokenizer.json"))?;
+                    let tokenizer_path =
+                        std::fs::canonicalize(model_directory.join("tokenizer.json"))?;
                     if !tokenizer_path.starts_with(model_directory) {
                         return Err(InferenceError::InvalidModel(
-                            "tokenizer.json resolves outside the model directory".into()
+                            "tokenizer.json resolves outside the model directory".into(),
                         ));
                     }
                     let tokenizer = HuggingFaceTokenizer::from_file(&tokenizer_path)?;
-                    tokenizer_registry.register_shared(
-                        "hf-tokenizer-json",
-                        Arc::new(tokenizer),
-                    )?;
+                    tokenizer_registry.register_shared("hf-tokenizer-json", Arc::new(tokenizer))?;
                 }
                 #[cfg(not(feature = "hf-tokenizers"))]
                 {
                     return Err(InferenceError::BackendUnavailable(
-                        "this worker was built without the hf-tokenizers feature".into()
+                        "this worker was built without the hf-tokenizers feature".into(),
                     ));
                 }
             }
