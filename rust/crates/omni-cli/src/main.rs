@@ -336,7 +336,8 @@ fn worker() -> io::Result<()> {
                             json!({
                                 "v": 1, "id": id, "type": "result", "ok": true,
                                 "result": {
-                                    "backend": format!("{:?}", BackendKind::Cpu).to_lowercase(),
+                                    "backend": "auto",
+                                    "fallback_backend": "cpu",
                                     "supports_i4": capabilities.supports_i4,
                                     "supports_streaming": capabilities.supports_streaming,
                                     "operations": ["ping", "capabilities", "generate", "cancel"]
