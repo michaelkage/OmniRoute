@@ -35,6 +35,8 @@ pub use stream::{
     SyncChannelEventSink, TokenGenerator,
 };
 pub use tokenizer::{ByteTokenizer, TokenizerRegistry};
+#[cfg(feature = "hf-tokenizers")]
+pub use tokenizer::HuggingFaceTokenizer;
 pub use transformer::TransformerDecoder;
 
 use std::error::Error;
