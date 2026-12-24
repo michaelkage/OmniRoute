@@ -148,18 +148,9 @@ fn accelerator_logits_match_cpu(
     let projection_weights: Vec<f32> = (0..64 * 64)
         .map(|index| ((index as f32) * 0.0031).cos() * 0.02)
         .collect();
-    let cpu_projection = CpuBackend.linear_f32(
-        &projection_input,
-        &projection_weights,
-        64,
-        64,
-    )?;
-    let accelerator_projection = accelerator.linear_f32(
-        &projection_input,
-        &projection_weights,
-        64,
-        64,
-    )?;
+    let cpu_projection = CpuBackend.linear_f32(&projection_input, &projection_weights, 64, 64)?;
+    let accelerator_projection =
+        accelerator.linear_f32(&projection_input, &projection_weights, 64, 64)?;
     for (index, (cpu, gpu)) in cpu_projection.iter().zip(&accelerator_projection).enumerate() {
         assert!(
             (cpu - gpu).abs() <= 1.0e-4,
