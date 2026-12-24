@@ -241,7 +241,22 @@ pub fn resolve_execution_backend(
     request: DeviceRequest,
 ) -> Result<Box<dyn ExecutionBackend>, InferenceError> {
     match request {
-        DeviceRequest::Auto | DeviceRequest::Cpu => Ok(Box::new(CpuBackend)),
+        DeviceRequest::Auto => {
+            // Auto is deliberately best-effort: use an accelerator only when
+            // its feature is compiled and a usable device can be initialized.
+            // A missing driver/device must never make the reference CPU path
+            // unavailable.
+            #[cfg(feature = "cuda")]
+            if let Ok(backend) = crate::CandleGpuBackend::cuda() {
+                return Ok(Box::new(backend));
+            }
+            #[cfg(feature = "metal")]
+            if let Ok(backend) = crate::CandleGpuBackend::metal() {
+                return Ok(Box::new(backend));
+            }
+            Ok(Box::new(CpuBackend))
+        }
+        DeviceRequest::Cpu => Ok(Box::new(CpuBackend)),
         DeviceRequest::Cuda => {
             #[cfg(feature = "cuda")]
             {
