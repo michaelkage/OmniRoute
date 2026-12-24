@@ -257,6 +257,7 @@ fn load_hugging_face_config(model_path: &Path) -> Result<ModelConfig, InferenceE
     let model_directory = model_path.parent().ok_or_else(|| {
         InferenceError::InvalidModel("checkpoint path has no parent directory".into())
     })?;
+    let model_directory = std::fs::canonicalize(model_directory)?;
     let config_path = std::fs::canonicalize(model_path.with_file_name("config.json"))?;
     if !config_path.starts_with(model_directory) {
         return Err(InferenceError::InvalidModel(
