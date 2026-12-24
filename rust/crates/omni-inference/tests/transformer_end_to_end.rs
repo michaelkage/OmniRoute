@@ -3,13 +3,12 @@ use omni_inference::{
     CancellationToken, EventSink, GenerationConfig, GenerationEvent, InferenceError,
     ModelLoadLimits, TokenizerRegistry,
 };
+#[cfg(any(feature = "cuda", feature = "metal"))]
+use omni_inference::{resolve_execution_backend, DeviceRequest};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-#[cfg(any(feature = "cuda", feature = "metal"))]
-use omni_inference::{resolve_execution_backend, DeviceRequest};
-
 const FIXTURE: &[u8] = include_bytes!("fixtures/tiny-transformer.safetensors");
 static NEXT_FILE: AtomicU64 = AtomicU64::new(1);
 
@@ -125,11 +124,8 @@ fn tokenizer_registry_rejects_duplicates_and_unknown_ids() -> Result<(), Box<dyn
     Ok(())
 }
 
-
 #[cfg(any(feature = "cuda", feature = "metal"))]
-fn accelerator_logits_match_cpu(
-    request: DeviceRequest,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn accelerator_logits_match_cpu(request: DeviceRequest) -> Result<(), Box<dyn std::error::Error>> {
     let accelerator = match resolve_execution_backend(request) {
         Ok(backend) => backend,
         Err(error) => {
