@@ -146,7 +146,8 @@ fn spawn_generation(
             let config = model.config.clone();
             let registry = ArchitectureRegistry::new();
             let device = match backend_name.as_str() {
-                "auto" | "cpu" => DeviceRequest::Cpu,
+                "auto" => DeviceRequest::Auto,
+                "cpu" => DeviceRequest::Cpu,
                 "cuda" => DeviceRequest::Cuda,
                 "metal" => DeviceRequest::Metal,
                 "vulkan" => DeviceRequest::Vulkan,
