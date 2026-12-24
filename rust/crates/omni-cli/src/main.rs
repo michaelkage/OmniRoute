@@ -400,7 +400,7 @@ fn worker() -> io::Result<()> {
                         let backend_name = request
                             .get("backend")
                             .and_then(Value::as_str)
-                            .unwrap_or("cpu")
+                            .unwrap_or("auto")
                             .to_string();
                         let (Some(model_path), Some(prompt)) = (model_path, prompt) else {
                             write_frame(
