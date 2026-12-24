@@ -79,7 +79,7 @@ The worker accepts one JSON object per line, with protocol version 1:
 
 - `ping` and `capabilities`
 - `generate`: requires `model_path` (Safetensors), `prompt`, optional
-  `max_tokens` (1–4096) and `backend` (`cpu`, `cuda`, `metal`).
+  `max_tokens` (1–4096) and `backend` (`auto`, `cpu`, `cuda`, `metal`).
 - `cancel`: requires `target_id`, the active generation request ID.
 
 Generation emits `token` frames followed by `done`, or a terminal
