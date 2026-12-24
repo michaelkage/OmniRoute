@@ -466,3 +466,29 @@ fn validate_config(config: &ModelConfig) -> Result<(), InferenceError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod hugging_face_mapping_tests {
+    use super::*;
+
+    #[test]
+    fn maps_standard_llama_transformers_parameter_names() {
+        assert_eq!(
+            map_hugging_face_tensor_name("model.embed_tokens.weight").as_deref(),
+            Some("tok_embeddings.weight")
+        );
+        assert_eq!(
+            map_hugging_face_tensor_name("model.layers.3.self_attn.q_proj.weight").as_deref(),
+            Some("layers.3.attention.wq.weight")
+        );
+        assert_eq!(
+            map_hugging_face_tensor_name("model.layers.3.mlp.down_proj.weight").as_deref(),
+            Some("layers.3.feed_forward.w2.weight")
+        );
+        assert_eq!(
+            map_hugging_face_tensor_name("lm_head.weight").as_deref(),
+            Some("output.weight")
+        );
+        assert_eq!(map_hugging_face_tensor_name("model.layers.0.self_attn.rotary_emb.inv_freq"), None);
+    }
+}
