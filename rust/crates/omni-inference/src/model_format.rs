@@ -234,6 +234,19 @@ pub fn load_safetensors_model(
     }
     if !tensors.contains_key("output.weight") {
         if let Some(embedding) = tensors.get("tok_embeddings.weight").cloned() {
+            let expanded_elements = total_elements
+                .checked_add(embedding.len())
+                .ok_or_else(|| {
+                    InferenceError::InvalidModel(
+                        "tied embedding alias element count overflow".into(),
+                    )
+                })?;
+            if expanded_elements > limits.max_tensor_elements {
+                return Err(InferenceError::InvalidModel(format!(
+                    "tied embedding alias would exceed tensor element limit {}",
+                    limits.max_tensor_elements
+                )));
+            }
             let shape = tensor_shapes
                 .get("tok_embeddings.weight")
                 .cloned()
