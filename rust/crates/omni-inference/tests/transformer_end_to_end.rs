@@ -149,7 +149,11 @@ fn accelerator_logits_match_cpu(
     let cpu_projection = CpuBackend.linear_f32(&projection_input, &projection_weights, 64, 64)?;
     let accelerator_projection =
         accelerator.linear_f32(&projection_input, &projection_weights, 64, 64)?;
-    for (index, (cpu, gpu)) in cpu_projection.iter().zip(&accelerator_projection).enumerate() {
+    for (index, (cpu, gpu)) in cpu_projection
+        .iter()
+        .zip(&accelerator_projection)
+        .enumerate()
+    {
         assert!(
             (cpu - gpu).abs() <= 1.0e-4,
             "accelerator projection value {index} differs: CPU={cpu}, accelerator={gpu}"
@@ -227,9 +231,13 @@ fn loads_metadata_free_hugging_face_llama_checkpoint() -> Result<(), Box<dyn std
     let _cleanup = TempHuggingFaceDirectory(directory.clone());
     fs::write(directory.join("config.json"), serde_json::to_vec(&config)?)?;
 
-    let tensors = source.get("tensors").and_then(Value::as_object)
+    let tensors = source
+        .get("tensors")
+        .and_then(Value::as_object)
         .ok_or("fixture tensors missing")?;
-    let shapes = source.get("shapes").and_then(Value::as_object)
+    let shapes = source
+        .get("shapes")
+        .and_then(Value::as_object)
         .ok_or("fixture tensor shapes missing")?;
     let mut header = json!({});
     let header_object = header.as_object_mut().ok_or("header must be an object")?;
@@ -264,14 +272,19 @@ fn loads_metadata_free_hugging_face_llama_checkpoint() -> Result<(), Box<dyn std
         let values = values.as_array().ok_or("tensor values must be an array")?;
         let start = payload.len() as u64;
         for value in values {
-            let scalar = value.as_f64().ok_or("fixture tensor value must be numeric")? as f32;
+            let scalar = value
+                .as_f64()
+                .ok_or("fixture tensor value must be numeric")? as f32;
             payload.extend_from_slice(&scalar.to_le_bytes());
         }
-        header_object.insert(hf_name, json!({
-            "dtype": "F32",
-            "shape": shapes.get(name).ok_or("tensor shape missing")?,
-            "data_offsets": [start, payload.len() as u64]
-        }));
+        header_object.insert(
+            hf_name,
+            json!({
+                "dtype": "F32",
+                "shape": shapes.get(name).ok_or("tensor shape missing")?,
+                "data_offsets": [start, payload.len() as u64]
+            }),
+        );
     }
 
     let mut header_bytes = serde_json::to_vec(&header)?;
