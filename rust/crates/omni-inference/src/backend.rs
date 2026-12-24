@@ -286,3 +286,26 @@ pub fn resolve_execution_backend(
         )),
     }
 }
+
+
+#[cfg(test)]
+mod backend_resolution_tests {
+    use super::*;
+
+    #[test]
+    fn explicit_cpu_request_never_selects_an_accelerator() {
+        let backend = resolve_execution_backend(DeviceRequest::Cpu)
+            .expect("CPU backend is always available");
+        assert_eq!(backend.capabilities().kind, BackendKind::Cpu);
+    }
+
+    #[test]
+    fn auto_request_always_resolves_to_a_supported_backend() {
+        let backend = resolve_execution_backend(DeviceRequest::Auto)
+            .expect("auto must fall back to the CPU reference backend");
+        assert!(matches!(
+            backend.capabilities().kind,
+            BackendKind::Cpu | BackendKind::Cuda | BackendKind::Metal
+        ));
+    }
+}
