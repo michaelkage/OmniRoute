@@ -1,10 +1,12 @@
 use omni_inference::{
     load_safetensors_model, ArchitectureRegistry, AutoregressiveGreedyGenerator, ByteTokenizer,
-    CancellationToken, CpuBackend, EventSink, ExecutionBackend, GenerationConfig,
-    GenerationEvent, InferenceError, ModelLoadLimits, TokenizerRegistry,
+    CancellationToken, EventSink, GenerationConfig, GenerationEvent, InferenceError,
+    ModelLoadLimits, TokenizerRegistry,
 };
 #[cfg(any(feature = "cuda", feature = "metal"))]
-use omni_inference::{resolve_execution_backend, DeviceRequest};
+use omni_inference::{
+    resolve_execution_backend, CpuBackend, DeviceRequest, ExecutionBackend,
+};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
