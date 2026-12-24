@@ -249,7 +249,8 @@ impl TransformerDecoder {
 
                 for (layer_index, layer) in self.layers.iter().enumerate() {
                     let layer_sequence = cache_sequence(generation_id, layer_index);
-                    let normalized = rms_norm(&hidden, &layer.attention_norm, self.config.rms_norm_eps)?;
+                    let normalized =
+                        rms_norm(&hidden, &layer.attention_norm, self.config.rms_norm_eps)?;
                     let mut query = self.project(&layer.wq, h, h, &normalized)?;
                     let mut key = self.project(&layer.wk, h, h, &normalized)?;
                     let value = self.project(&layer.wv, h, h, &normalized)?;
