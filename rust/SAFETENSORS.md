@@ -86,8 +86,9 @@ The loader also accepts an ordinary metadata-free Hugging Face
 LlamaForCausalLM Safetensors file when a sibling config.json is present.
 Common Transformers names are mapped to the internal Llama decoder names,
 including embeddings, attention projections, layer norms, MLP projections,
-and lm_head. When lm_head is omitted because embeddings are tied, the output
-projection aliases the embedding matrix.
+and lm_head. When lm_head is omitted and config.json sets tie_word_embeddings=true, the
+output projection aliases the embedding matrix under the configured tensor
+memory budget. A missing lm_head without that explicit setting is rejected.
 
 Build the worker with the optional hf-tokenizers feature to load a sibling
 tokenizer.json using the Hugging Face tokenizers library. The worker confines
