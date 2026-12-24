@@ -125,13 +125,17 @@ fn tokenizer_registry_rejects_duplicates_and_unknown_ids() -> Result<(), Box<dyn
 }
 
 #[cfg(any(feature = "cuda", feature = "metal"))]
-fn accelerator_logits_match_cpu(request: DeviceRequest) -> Result<(), Box<dyn std::error::Error>> {
+fn accelerator_logits_match_cpu(
+    request: DeviceRequest,
+    require_device: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     let accelerator = match resolve_execution_backend(request) {
         Ok(backend) => backend,
-        Err(error) => {
+        Err(error) if !require_device => {
             eprintln!("Skipping accelerator parity test: {error}");
             return Ok(());
         }
+        Err(error) => return Err(Box::new(error)),
     };
 
     let cpu_fixture = write_binary_fixture()?;
@@ -159,12 +163,12 @@ fn accelerator_logits_match_cpu(request: DeviceRequest) -> Result<(), Box<dyn st
 #[test]
 fn metal_transformer_logits_match_cpu_when_device_is_available(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    accelerator_logits_match_cpu(DeviceRequest::Metal)
+    accelerator_logits_match_cpu(DeviceRequest::Metal, false)
 }
 
 #[cfg(feature = "cuda")]
 #[test]
 fn cuda_transformer_logits_match_cpu_when_device_is_available(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    accelerator_logits_match_cpu(DeviceRequest::Cuda)
+    accelerator_logits_match_cpu(DeviceRequest::Cuda, true)
 }
