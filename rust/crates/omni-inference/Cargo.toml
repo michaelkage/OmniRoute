@@ -14,6 +14,11 @@ vulkan = []
 tracing = []
 hf-tokenizers = ["dep:tokenizers"]
 
+[[example]]
+name = "backend_benchmark"
+path = "examples/backend_benchmark.rs"
+required-features = ["cuda"]
+
 [dependencies]
 omni-quant = { path = "../omni-quant" }
 omni-memory = { path = "../omni-memory" }
