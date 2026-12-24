@@ -314,13 +314,14 @@ mod cuda_auto_selection_tests {
     use super::*;
 
     #[test]
-    fn auto_prefers_cuda_when_explicit_cuda_initialization_succeeds() {
+    fn auto_prefers_cuda_when_explicit_cuda_initialization_succeeds(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let explicit = resolve_execution_backend(DeviceRequest::Cuda);
-        let automatic = resolve_execution_backend(DeviceRequest::Auto)
-            .unwrap_or_else(|error| panic!("CPU fallback must remain available: {error}"));
+        let automatic = resolve_execution_backend(DeviceRequest::Auto)?;
         match explicit {
             Ok(_) => assert_eq!(automatic.capabilities().kind, BackendKind::Cuda),
             Err(_) => assert_eq!(automatic.capabilities().kind, BackendKind::Cpu),
         }
+        Ok(())
     }
 }
