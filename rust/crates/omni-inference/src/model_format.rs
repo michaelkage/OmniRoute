@@ -138,7 +138,8 @@ pub fn load_safetensors_model(
         if name == "__metadata__" {
             continue;
         }
-        if name.contains(".rotary_emb.") {
+        let is_rotary_buffer = name.contains(".rotary_emb.");
+        if is_rotary_buffer {
             ignored_tensors.insert(name.clone());
         }
         let descriptor: TensorMetadata =
@@ -147,7 +148,19 @@ pub fn load_safetensors_model(
                     "tensor descriptor {name} is invalid: {error}"
                 ))
             })?;
-        let canonical_name = map_hugging_face_tensor_name(name).unwrap_or_else(|| name.clone());
+        let canonical_name = if config.tokenizer_id == "hf-tokenizer-json" {
+            if is_rotary_buffer {
+                name.clone()
+            } else {
+                map_hugging_face_tensor_name(name).ok_or_else(|| {
+                    InferenceError::InvalidModel(format!(
+                        "unsupported Hugging Face Llama tensor {name}; refusing to ignore checkpoint weights"
+                    ))
+                })?
+            }
+        } else {
+            map_hugging_face_tensor_name(name).unwrap_or_else(|| name.clone())
+        };
         if descriptors
             .insert(canonical_name.clone(), descriptor)
             .is_some()
