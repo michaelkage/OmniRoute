@@ -100,7 +100,8 @@ Current compatibility is intentionally bounded:
 - One unsharded model.safetensors file; sharded index files are not loaded yet.
 - Llama dense multi-head attention only; grouped-query attention is rejected.
 - F32, F16 and BF16 tensors only.
-- Llama architecture and standard Transformers parameter names listed above.
+- Llama architecture and standard Transformers parameter names listed above; unmapped
+  checkpoint tensors are rejected instead of silently ignored.
 - RoPE scaling variants, quantized weights, adapters, biased projections,
   non-SiLU activations and non-Llama architectures are not claimed as supported.
 
