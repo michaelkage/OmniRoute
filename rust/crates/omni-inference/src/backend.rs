@@ -300,8 +300,8 @@ mod backend_resolution_tests {
     }
 
     #[test]
-    fn auto_request_always_resolves_to_a_supported_backend() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn auto_request_always_resolves_to_a_supported_backend(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let backend = resolve_execution_backend(DeviceRequest::Auto)?;
         assert!(matches!(
             backend.capabilities().kind,
