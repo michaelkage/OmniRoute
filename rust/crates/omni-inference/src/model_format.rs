@@ -607,5 +607,9 @@ mod hugging_face_mapping_tests {
             map_hugging_face_tensor_name("model.layers.0.self_attn.rotary_emb.inv_freq"),
             None
         );
+        assert_eq!(
+            map_hugging_face_tensor_name("model.layers.0.self_attn.q_proj.bias"),
+            None
+        );
     }
 }
