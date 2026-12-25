@@ -71,6 +71,8 @@ jobs:
         run: cargo check --manifest-path rust/Cargo.toml -p omni-inference --features metal
       - name: Run inference tests with Metal feature enabled
         run: cargo test --manifest-path rust/Cargo.toml -p omni-inference --features metal
+      - name: Compile worker with Metal backend enabled
+        run: cargo check --manifest-path rust/Cargo.toml -p omni-local --features metal
 
   cuda-hardware:
     # Dispatch only on an explicitly provisioned NVIDIA runner. A generic
@@ -89,6 +91,8 @@ jobs:
         run: nvidia-smi
       - name: Compile CUDA inference backend
         run: cargo check --manifest-path rust/Cargo.toml -p omni-inference --features cuda
+      - name: Compile worker with CUDA backend enabled
+        run: cargo check --manifest-path rust/Cargo.toml -p omni-local --features cuda
       - name: Run mandatory CUDA numerical parity test
         run: cargo test --manifest-path rust/Cargo.toml -p omni-inference --features cuda --test transformer_end_to_end cuda_transformer_logits_match_cpu_when_device_is_available -- --exact
       - name: Verify automatic CUDA selection and CPU fallback logic
