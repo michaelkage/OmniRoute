@@ -76,8 +76,9 @@ additional decoder factories to be registered by integrations.
 This is a functional F32/F16/BF16 Safetensors path for the implemented
 Llama-style decoder, not a claim of broad Hugging Face checkpoint parity.
 Grouped-query attention, quantized Safetensors dtypes, tokenizer model-file
-parsers, sharded index manifests, tied-weight aliases and model-specific
-architectural variants remain unsupported and must fail closed until added.
+parsers, sharded index manifests and model-specific architectural variants
+remain unsupported and must fail closed until added. Tied embeddings are
+supported only when config.json explicitly sets tie_word_embeddings=true.
 
 
 ## Standard Hugging Face Llama checkpoints
