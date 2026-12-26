@@ -84,6 +84,16 @@ pub fn load_safetensors_model(
     path: &Path,
     limits: ModelLoadLimits,
 ) -> Result<LoadedModel, InferenceError> {
+    if path.file_name().and_then(|name| name.to_str()) == Some("model.safetensors.index.json") {
+        return load_sharded_safetensors_model(path, limits);
+    }
+    load_single_safetensors_model(path, limits)
+}
+
+fn load_single_safetensors_model(
+    path: &Path,
+    limits: ModelLoadLimits,
+) -> Result<LoadedModel, InferenceError> {
     if limits.max_tensor_elements == 0 || limits.max_tensor_count == 0 {
         return Err(InferenceError::InvalidModel(
             "model tensor limits must be non-zero".into(),
@@ -425,6 +435,222 @@ fn map_hugging_face_tensor_name(name: &str) -> Option<String> {
         _ => return None,
     };
     Some(format!("layers.{index}.{mapped}"))
+}
+
+/// Load a standard Hugging Face sharded Safetensors checkpoint. The index is
+/// treated as an untrusted manifest: paths are confined to the checkpoint
+/// directory and aggregate shard/tensor budgets are enforced before merging.
+fn load_sharded_safetensors_model(
+    index_path: &Path,
+    limits: ModelLoadLimits,
+) -> Result<LoadedModel, InferenceError> {
+    if limits.max_tensor_elements == 0 || limits.max_tensor_count == 0 {
+        return Err(InferenceError::InvalidModel(
+            "model tensor limits must be non-zero".into(),
+        ));
+    }
+    let directory = std::fs::canonicalize(index_path.parent().ok_or_else(|| {
+        InferenceError::InvalidModel("sharded checkpoint index has no parent directory".into())
+    })?)?;
+    let canonical_index = std::fs::canonicalize(index_path)?;
+    if !canonical_index.starts_with(&directory) {
+        return Err(InferenceError::InvalidModel(
+            "Safetensors index resolves outside the checkpoint directory".into(),
+        ));
+    }
+    let index_size = std::fs::metadata(&canonical_index)?.len();
+    if index_size == 0 || index_size > MAX_HEADER_BYTES as u64 {
+        return Err(InferenceError::InvalidModel(
+            "Safetensors index is empty or exceeds 1 MiB".into(),
+        ));
+    }
+    let mut index_bytes = Vec::with_capacity(index_size as usize);
+    std::fs::File::open(&canonical_index)?
+        .take(MAX_HEADER_BYTES as u64 + 1)
+        .read_to_end(&mut index_bytes)?;
+    if index_bytes.len() as u64 != index_size {
+        return Err(InferenceError::InvalidModel(
+            "Safetensors index changed while being read".into(),
+        ));
+    }
+    let index: Value = serde_json::from_slice(&index_bytes).map_err(|error| {
+        InferenceError::InvalidModel(format!("Safetensors index JSON is invalid: {error}"))
+    })?;
+    let weight_map = index
+        .get("weight_map")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            InferenceError::InvalidModel(
+                "Safetensors index must contain an object named weight_map".into(),
+            )
+        })?;
+    if weight_map.is_empty() || weight_map.len() > limits.max_tensor_count {
+        return Err(InferenceError::InvalidModel(
+            "Safetensors index tensor count is empty or exceeds configured limit".into(),
+        ));
+    }
+
+    let mut shard_tensors = BTreeMap::<String, BTreeSet<String>>::new();
+    for (tensor_name, shard_value) in weight_map {
+        if tensor_name.trim().is_empty() {
+            return Err(InferenceError::InvalidModel(
+                "Safetensors index contains an empty tensor name".into(),
+            ));
+        }
+        let shard = shard_value.as_str().filter(|value| !value.trim().is_empty()).ok_or_else(|| {
+            InferenceError::InvalidModel(format!(
+                "Safetensors index shard for tensor {tensor_name} is invalid"
+            ))
+        })?;
+        let relative = Path::new(shard);
+        if relative.is_absolute()
+            || relative.components().any(|component| {
+                !matches!(component, std::path::Component::Normal(_))
+            })
+        {
+            return Err(InferenceError::InvalidModel(format!(
+                "Safetensors shard path {shard:?} is not a safe relative path"
+            )));
+        }
+        let canonical_shard = std::fs::canonicalize(directory.join(relative)).map_err(|error| {
+            InferenceError::InvalidModel(format!(
+                "Safetensors shard {shard:?} cannot be resolved: {error}"
+            ))
+        })?;
+        if !canonical_shard.starts_with(&directory) || !canonical_shard.is_file() {
+            return Err(InferenceError::InvalidModel(format!(
+                "Safetensors shard {shard:?} resolves outside the checkpoint directory or is not a file"
+            )));
+        }
+        shard_tensors
+            .entry(shard.to_string())
+            .or_default()
+            .insert(tensor_name.clone());
+    }
+    if shard_tensors.len() > 64 {
+        return Err(InferenceError::InvalidModel(
+            "Safetensors checkpoint exceeds the 64-shard safety limit".into(),
+        ));
+    }
+
+    let mut aggregate_file_bytes = index_size;
+    let mut aggregate_elements = 0usize;
+    let mut aggregate_tensor_count = 0usize;
+    let mut merged: Option<LoadedModel> = None;
+
+    for (shard_name, expected_names) in shard_tensors {
+        let shard_path = directory.join(&shard_name);
+        let shard_size = std::fs::metadata(&shard_path)?.len();
+        aggregate_file_bytes = aggregate_file_bytes
+            .checked_add(shard_size)
+            .ok_or_else(|| InferenceError::InvalidModel(
+                "aggregate checkpoint byte size overflow".into()
+            ))?;
+        if aggregate_file_bytes > limits.max_file_bytes {
+            return Err(InferenceError::ModelTooLarge {
+                limit: limits.max_file_bytes,
+                actual: aggregate_file_bytes,
+            });
+        }
+
+        let shard_model = load_single_safetensors_model(&shard_path, limits)?;
+        if shard_model.config.tie_word_embeddings {
+            return Err(InferenceError::InvalidModel(
+                "tied embedding aliases are not yet supported for sharded checkpoints".into(),
+            ));
+        }
+
+        let mut actual_names = BTreeSet::new();
+        for name in shard_model.tensors.keys() {
+            actual_names.insert(name.clone());
+        }
+        let expected_canonical: BTreeSet<String> = expected_names
+            .iter()
+            .filter_map(|name| {
+                if name.contains(".rotary_emb.") {
+                    None
+                } else if shard_model.config.tokenizer_id == "hf-tokenizer-json" {
+                    map_hugging_face_tensor_name(name)
+                } else {
+                    Some(map_hugging_face_tensor_name(name).unwrap_or_else(|| name.clone()))
+                }
+            })
+            .collect();
+        if expected_canonical != actual_names {
+            return Err(InferenceError::InvalidModel(format!(
+                "Safetensors index weight_map does not match tensors stored in shard {shard_name:?}"
+            )));
+        }
+
+        aggregate_tensor_count = aggregate_tensor_count
+            .checked_add(shard_model.tensors.len())
+            .ok_or_else(|| InferenceError::InvalidModel(
+                "aggregate checkpoint tensor count overflow".into()
+            ))?;
+        if aggregate_tensor_count > limits.max_tensor_count {
+            return Err(InferenceError::InvalidModel(format!(
+                "aggregate checkpoint tensor count exceeds configured limit {}",
+                limits.max_tensor_count
+            )));
+        }
+        let shard_elements = shard_model.tensors.values().try_fold(0usize, |sum, tensor| {
+            sum.checked_add(tensor.len())
+        }).ok_or_else(|| InferenceError::InvalidModel(
+            "aggregate checkpoint tensor elements overflow".into()
+        ))?;
+        aggregate_elements = aggregate_elements
+            .checked_add(shard_elements)
+            .ok_or_else(|| InferenceError::InvalidModel(
+                "aggregate checkpoint tensor elements overflow".into()
+            ))?;
+        if aggregate_elements > limits.max_tensor_elements {
+            return Err(InferenceError::InvalidModel(format!(
+                "aggregate checkpoint tensor elements {aggregate_elements} exceed limit {}",
+                limits.max_tensor_elements
+            )));
+        }
+
+        if let Some(model) = merged.as_mut() {
+            let same_config = model.config.architecture == shard_model.config.architecture
+                && model.config.tokenizer_id == shard_model.config.tokenizer_id
+                && model.config.vocab_size == shard_model.config.vocab_size
+                && model.config.hidden_size == shard_model.config.hidden_size
+                && model.config.intermediate_size == shard_model.config.intermediate_size
+                && model.config.num_heads == shard_model.config.num_heads
+                && model.config.num_key_value_heads == shard_model.config.num_key_value_heads
+                && model.config.num_layers == shard_model.config.num_layers
+                && model.config.max_sequence_length == shard_model.config.max_sequence_length
+                && model.config.rope_theta == shard_model.config.rope_theta
+                && model.config.rms_norm_eps == shard_model.config.rms_norm_eps
+                && model.config.eos_token_id == shard_model.config.eos_token_id
+                && model.config.tie_word_embeddings == shard_model.config.tie_word_embeddings;
+            if !same_config {
+                return Err(InferenceError::InvalidModel(
+                    "Safetensors shards disagree on model configuration".into(),
+                ));
+            }
+            for (name, tensor) in shard_model.tensors {
+                if model.tensors.insert(name.clone(), tensor).is_some() {
+                    return Err(InferenceError::InvalidModel(format!(
+                        "tensor {name} occurs in more than one Safetensors shard"
+                    )));
+                }
+            }
+            model.tensor_shapes.extend(shard_model.tensor_shapes);
+        } else {
+            merged = Some(shard_model);
+        }
+    }
+
+    let model = merged.ok_or_else(|| {
+        InferenceError::InvalidModel("Safetensors index references no shard files".into())
+    })?;
+    if model.tensors.len() != aggregate_tensor_count {
+        return Err(InferenceError::InvalidModel(
+            "merged Safetensors tensor count is inconsistent".into(),
+        ));
+    }
+    Ok(model)
 }
 
 /// Compatibility name retained for the local runtime while the on-disk format
