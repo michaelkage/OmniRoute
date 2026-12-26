@@ -1062,6 +1062,31 @@ mod sharded_safetensors_tests {
         assert!(error.to_string().contains("safe relative path"));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlinked_shard_that_escapes_checkpoint_directory() {
+        use std::os::unix::fs::symlink;
+
+        let directory = TestDirectory::new();
+        let outside = TestDirectory::new();
+        write_shard(&outside.path().join("outside.safetensors"), "tensor", 1.0);
+        symlink(
+            outside.path().join("outside.safetensors"),
+            directory.path().join("linked.safetensors"),
+        )
+        .expect("create shard symlink");
+        let index = serde_json::json!({
+            "weight_map": { "tensor": "linked.safetensors" }
+        });
+        let index_path = directory.path().join("model.safetensors.index.json");
+        std::fs::write(&index_path, serde_json::to_vec(&index).expect("serialize index"))
+            .expect("write index");
+
+        let error = load_safetensors_model(&index_path, ModelLoadLimits::default())
+            .expect_err("symlink escape must be rejected");
+        assert!(error.to_string().contains("resolves outside"));
+    }
+
     #[test]
     fn rejects_aggregate_tensor_elements_across_shards() {
         let directory = TestDirectory::new();
