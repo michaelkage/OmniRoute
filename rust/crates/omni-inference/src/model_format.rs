@@ -20,6 +20,9 @@ pub struct ModelConfig {
     pub hidden_size: usize,
     pub intermediate_size: usize,
     pub num_heads: usize,
+    /// Number of key/value heads. Zero in legacy omni.config means `num_heads`.
+    #[serde(default)]
+    pub num_key_value_heads: usize,
     pub num_layers: usize,
     pub max_sequence_length: usize,
     #[serde(default = "default_rope_theta")]
@@ -354,9 +357,9 @@ fn load_hugging_face_config(model_path: &Path) -> Result<ModelConfig, InferenceE
         .and_then(Value::as_u64)
         .and_then(|number| usize::try_from(number).ok())
         .unwrap_or(num_heads);
-    if kv_heads != num_heads {
+    if kv_heads == 0 || kv_heads > num_heads || num_heads % kv_heads != 0 {
         return Err(InferenceError::InvalidModel(
-            "Llama grouped-query attention is not yet supported; num_key_value_heads must equal num_attention_heads".into()
+            "num_key_value_heads must be positive, no greater than num_attention_heads, and divide it evenly".into()
         ));
     }
     let eos_token_id = value
@@ -370,6 +373,7 @@ fn load_hugging_face_config(model_path: &Path) -> Result<ModelConfig, InferenceE
         hidden_size: number("hidden_size")?,
         intermediate_size: number("intermediate_size")?,
         num_heads,
+        num_key_value_heads: kv_heads,
         num_layers: number("num_hidden_layers")?,
         max_sequence_length: value
             .get("max_position_embeddings")
@@ -553,8 +557,12 @@ fn validate_config(config: &ModelConfig) -> Result<(), InferenceError> {
             "model dimensions exceed hard safety limits".into(),
         ));
     }
+    let kv_heads = if config.num_key_value_heads == 0 { config.num_heads } else { config.num_key_value_heads };
     if config.hidden_size % config.num_heads != 0
         || (config.hidden_size / config.num_heads) % 2 != 0
+        || kv_heads == 0
+        || kv_heads > config.num_heads
+        || config.num_heads % kv_heads != 0
     {
         return Err(InferenceError::InvalidModel(
             "hidden size must divide evenly into heads with even head dimensions".into(),
