@@ -60,6 +60,14 @@ impl TransformerDecoder {
         let mut tensor_shapes = model.tensor_shapes;
         let h = config.hidden_size;
         let i = config.intermediate_size;
+        let kv_heads = if config.num_key_value_heads == 0 {
+            config.num_heads
+        } else {
+            config.num_key_value_heads
+        };
+        let kv_hidden = kv_heads.checked_mul(h / config.num_heads).ok_or_else(|| {
+            InferenceError::InvalidModel("key/value projection dimensions overflow".into())
+        })?;
         let v = config.vocab_size;
         let _vocab_hidden = v.checked_mul(h).ok_or_else(|| {
             InferenceError::InvalidModel("vocabulary embedding dimensions overflow".into())
@@ -111,13 +119,13 @@ impl TransformerDecoder {
                     &mut model.tensors,
                     &mut tensor_shapes,
                     &format!("{prefix}attention.wk.weight"),
-                    &[h, h],
+                    &[kv_hidden, h],
                 )?,
                 wv: take_tensor(
                     &mut model.tensors,
                     &mut tensor_shapes,
                     &format!("{prefix}attention.wv.weight"),
-                    &[h, h],
+                    &[kv_hidden, h],
                 )?,
                 wo: take_tensor(
                     &mut model.tensors,
@@ -240,7 +248,14 @@ impl TransformerDecoder {
         let result = (|| -> Result<Vec<f32>, InferenceError> {
             let h = self.config.hidden_size;
             let heads = self.config.num_heads;
+            let kv_heads = if self.config.num_key_value_heads == 0 {
+                heads
+            } else {
+                self.config.num_key_value_heads
+            };
             let head_dim = h / heads;
+            let kv_hidden = kv_heads * head_dim;
+            let query_groups = heads / kv_heads;
 
             for (position, token_id) in context.iter().copied().enumerate().skip(start_position) {
                 let token = token_id as usize;
@@ -252,8 +267,8 @@ impl TransformerDecoder {
                     let normalized =
                         rms_norm(&hidden, &layer.attention_norm, self.config.rms_norm_eps)?;
                     let mut query = self.project(&layer.wq, h, h, &normalized)?;
-                    let mut key = self.project(&layer.wk, h, h, &normalized)?;
-                    let value = self.project(&layer.wv, h, h, &normalized)?;
+                    let mut key = self.project(&layer.wk, kv_hidden, h, &normalized)?;
+                    let value = self.project(&layer.wv, kv_hidden, h, &normalized)?;
                     apply_rope(
                         &mut query,
                         position,
@@ -261,7 +276,7 @@ impl TransformerDecoder {
                         head_dim,
                         self.config.rope_theta,
                     );
-                    apply_rope(&mut key, position, heads, head_dim, self.config.rope_theta);
+                    apply_rope(&mut key, position, kv_heads, head_dim, self.config.rope_theta);
                     let position_id = u32::try_from(position)
                         .map_err(|_| InferenceError::InvalidModel("position exceeds u32".into()))?;
                     self.kv
@@ -288,13 +303,14 @@ impl TransformerDecoder {
                             let entry = cache.get(layer_sequence, past_id).ok_or_else(|| {
                                 InferenceError::InvalidModel("KV cache entry disappeared".into())
                             })?;
-                            if entry.key.len() != h || entry.value.len() != h {
+                            if entry.key.len() != kv_hidden || entry.value.len() != kv_hidden {
                                 return Err(InferenceError::InvalidModel(
                                     "KV cache entry has invalid dimensions".into(),
                                 ));
                             }
-                            let key_slice = &entry.key[head_start..head_start + head_dim];
-                            let value_slice = &entry.value[head_start..head_start + head_dim];
+                            let kv_head_start = (head / query_groups) * head_dim;
+                            let key_slice = &entry.key[kv_head_start..kv_head_start + head_dim];
+                            let value_slice = &entry.value[kv_head_start..kv_head_start + head_dim];
                             scores.push(dot(q, key_slice) / (head_dim as f32).sqrt());
                             values.push(value_slice.to_vec());
                         }
