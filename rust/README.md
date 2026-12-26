@@ -59,14 +59,14 @@ or SentencePiece tokenizer.
 
 `ArchitectureRegistry` dispatches `llama` and `omni_transformer` to the
 current decoder. Additional architecture factories can be registered. The
-implemented decoder includes token embeddings, RMSNorm, multi-head causal
+implemented decoder includes token embeddings, RMSNorm, multi-head and grouped-query causal
 attention, RoPE, SwiGLU feed-forward layers, residual paths, output projection,
 and a byte-budgeted per-layer KV cache.
 
 This is a deliberately bounded first architecture implementation, not broad
-Llama checkpoint parity. Grouped-query attention, quantized Safetensors
-weights, sharded checkpoint indexes, tied-weight aliases, tokenizer model-file
-parsers and architecture-specific variants remain unsupported.
+Llama checkpoint parity. Quantized Safetensors
+weights, sharded checkpoint indexes, tokenizer model-file parsers, RoPE scaling
+variants and architecture-specific variants remain unsupported.
 
 ## Generation and worker protocol
 
