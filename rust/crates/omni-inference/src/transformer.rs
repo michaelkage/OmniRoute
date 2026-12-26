@@ -517,3 +517,84 @@ fn softmax_in_place(values: &mut [f32]) -> Result<(), InferenceError> {
     }
     Ok(())
 }
+
+
+#[cfg(test)]
+mod grouped_query_attention_tests {
+    use super::*;
+    use crate::ModelConfig;
+
+    fn tensor(
+        tensors: &mut BTreeMap<String, Vec<f32>>,
+        shapes: &mut BTreeMap<String, Vec<usize>>,
+        name: &str,
+        shape: Vec<usize>,
+        seed: usize,
+    ) {
+        let count = shape.iter().product();
+        let values = (0..count)
+            .map(|index| (((index + seed) as f32) * 0.173).sin() * 0.2)
+            .collect();
+        tensors.insert(name.to_string(), values);
+        shapes.insert(name.to_string(), shape);
+    }
+
+    fn tiny_gqa_model() -> LoadedModel {
+        let mut tensors = BTreeMap::new();
+        let mut tensor_shapes = BTreeMap::new();
+        tensor(&mut tensors, &mut tensor_shapes, "tok_embeddings.weight", vec![8, 4], 1);
+        tensor(&mut tensors, &mut tensor_shapes, "norm.weight", vec![4], 2);
+        tensor(&mut tensors, &mut tensor_shapes, "output.weight", vec![8, 4], 3);
+        tensor(&mut tensors, &mut tensor_shapes, "layers.0.attention_norm.weight", vec![4], 4);
+        tensor(&mut tensors, &mut tensor_shapes, "layers.0.attention.wq.weight", vec![4, 4], 5);
+        tensor(&mut tensors, &mut tensor_shapes, "layers.0.attention.wk.weight", vec![2, 4], 6);
+        tensor(&mut tensors, &mut tensor_shapes, "layers.0.attention.wv.weight", vec![2, 4], 7);
+        tensor(&mut tensors, &mut tensor_shapes, "layers.0.attention.wo.weight", vec![4, 4], 8);
+        tensor(&mut tensors, &mut tensor_shapes, "layers.0.ffn_norm.weight", vec![4], 9);
+        tensor(&mut tensors, &mut tensor_shapes, "layers.0.feed_forward.w1.weight", vec![8, 4], 10);
+        tensor(&mut tensors, &mut tensor_shapes, "layers.0.feed_forward.w2.weight", vec![4, 8], 11);
+        tensor(&mut tensors, &mut tensor_shapes, "layers.0.feed_forward.w3.weight", vec![8, 4], 12);
+        LoadedModel {
+            config: ModelConfig {
+                architecture: "llama".into(),
+                tokenizer_id: "byte".into(),
+                vocab_size: 8,
+                hidden_size: 4,
+                intermediate_size: 8,
+                num_heads: 2,
+                num_key_value_heads: 1,
+                num_layers: 1,
+                max_sequence_length: 16,
+                rope_theta: 10_000.0,
+                rms_norm_eps: 1.0e-5,
+                eos_token_id: None,
+                tie_word_embeddings: false,
+            },
+            tensors,
+            tensor_shapes,
+        }
+    }
+
+    #[test]
+    fn grouped_query_attention_uses_shared_kv_head_and_incremental_cache() {
+        let decoder = TransformerDecoder::from_model(tiny_gqa_model(), 4096)
+            .expect("valid GQA model should load");
+        let incremental_first = decoder
+            .next_token_logits_for(71, &[1])
+            .expect("first GQA token should run");
+        assert_eq!(incremental_first.len(), 8);
+        let incremental_second = decoder
+            .next_token_logits_for(71, &[1, 2])
+            .expect("second GQA token should reuse cached KV state");
+
+        let fresh = TransformerDecoder::from_model(tiny_gqa_model(), 4096)
+            .expect("fresh GQA model should load");
+        let fresh_second = fresh
+            .next_token_logits_for(72, &[1, 2])
+            .expect("fresh two-token GQA context should run");
+        assert_eq!(incremental_second.len(), fresh_second.len());
+        for (cached, recomputed) in incremental_second.iter().zip(fresh_second.iter()) {
+            assert!((cached - recomputed).abs() < 1.0e-6);
+        }
+    }
+}
