@@ -3,7 +3,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const SAFETENSORS_CONFIG_METADATA_KEY: &str = "omni.config";
 pub const DEFAULT_MAX_TENSOR_ELEMENTS: usize = 64 * 1024 * 1024;
@@ -490,7 +490,7 @@ fn load_sharded_safetensors_model(
         ));
     }
 
-    let mut shard_tensors = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut shard_tensors = BTreeMap::<PathBuf, BTreeSet<String>>::new();
     for (tensor_name, shard_value) in weight_map {
         if tensor_name.trim().is_empty() {
             return Err(InferenceError::InvalidModel(
@@ -504,6 +504,7 @@ fn load_sharded_safetensors_model(
         })?;
         let relative = Path::new(shard);
         if relative.is_absolute()
+            || relative.components().count() != 1
             || relative.components().any(|component| {
                 !matches!(component, std::path::Component::Normal(_))
             })
@@ -523,7 +524,7 @@ fn load_sharded_safetensors_model(
             )));
         }
         shard_tensors
-            .entry(shard.to_string())
+            .entry(canonical_shard)
             .or_default()
             .insert(tensor_name.clone());
     }
@@ -538,8 +539,7 @@ fn load_sharded_safetensors_model(
     let mut aggregate_tensor_count = 0usize;
     let mut merged: Option<LoadedModel> = None;
 
-    for (shard_name, expected_names) in shard_tensors {
-        let shard_path = directory.join(&shard_name);
+    for (shard_path, expected_names) in shard_tensors {
         let shard_size = std::fs::metadata(&shard_path)?.len();
         aggregate_file_bytes = aggregate_file_bytes
             .checked_add(shard_size)
@@ -553,7 +553,12 @@ fn load_sharded_safetensors_model(
             });
         }
 
-        let shard_model = load_single_safetensors_model(&shard_path, limits)?;
+        let remaining_limits = ModelLoadLimits {
+            max_file_bytes: limits.max_file_bytes - (aggregate_file_bytes - shard_size),
+            max_tensor_elements: limits.max_tensor_elements - aggregate_elements,
+            max_tensor_count: limits.max_tensor_count - aggregate_tensor_count,
+        };
+        let shard_model = load_single_safetensors_model(&shard_path, remaining_limits)?;
         if shard_model.config.tie_word_embeddings {
             return Err(InferenceError::InvalidModel(
                 "tied embedding aliases are not yet supported for sharded checkpoints".into(),
@@ -578,7 +583,8 @@ fn load_sharded_safetensors_model(
             .collect();
         if expected_canonical != actual_names {
             return Err(InferenceError::InvalidModel(format!(
-                "Safetensors index weight_map does not match tensors stored in shard {shard_name:?}"
+                "Safetensors index weight_map does not match tensors stored in shard {:?}",
+                shard_path
             )));
         }
 
