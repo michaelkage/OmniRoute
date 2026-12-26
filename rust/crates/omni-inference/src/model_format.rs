@@ -906,6 +906,7 @@ mod grouped_query_config_tests {
 #[cfg(test)]
 mod sharded_safetensors_tests {
     use super::*;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
@@ -945,16 +946,19 @@ mod sharded_safetensors_tests {
             "num_layers": 1,
             "max_sequence_length": 8
         });
-        let header = serde_json::json!({
-            "__metadata__": {
-                "omni.config": config.to_string()
-            },
-            tensor_name: {
+        let mut header = serde_json::Map::new();
+        header.insert(
+            "__metadata__".into(),
+            serde_json::json!({ "omni.config": config.to_string() }),
+        );
+        header.insert(
+            tensor_name.into(),
+            serde_json::json!({
                 "dtype": "F32",
                 "shape": [1],
                 "data_offsets": [0, 4]
-            }
-        });
+            }),
+        );
         let bytes = serde_json::to_vec(&header).expect("serialize header");
         let mut file = std::fs::File::create(path).expect("create shard");
         use std::io::Write;
