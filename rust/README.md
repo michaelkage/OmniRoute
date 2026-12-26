@@ -54,8 +54,9 @@ arbitrary third-party models.
 
 Model metadata declares `tokenizer_id`. `TokenizerRegistry` resolves that
 identifier explicitly; the built-in byte tokenizer is intended for fixtures
-and smoke tests. Production integrations must register the model's actual BPE
-or SentencePiece tokenizer.
+and smoke tests. The optional `hf-tokenizers` feature loads a sibling
+Hugging Face `tokenizer.json` for supported Llama checkpoints. Other BPE or
+SentencePiece formats must be registered by an integration.
 
 `ArchitectureRegistry` dispatches `llama` and `omni_transformer` to the
 current decoder. Additional architecture factories can be registered. The
@@ -64,9 +65,10 @@ attention, RoPE, SwiGLU feed-forward layers, residual paths, output projection,
 and a byte-budgeted per-layer KV cache.
 
 This is a deliberately bounded first architecture implementation, not broad
-Llama checkpoint parity. Quantized Safetensors
-weights, sharded checkpoint indexes, tokenizer model-file parsers, RoPE scaling
-variants and architecture-specific variants remain unsupported.
+Llama checkpoint parity. Standard Hugging Face unsharded and indexed sharded
+Safetensors checkpoints are supported within the bounds documented in
+`SAFETENSORS.md`. Quantized weights, RoPE scaling variants and
+architecture-specific variants remain unsupported.
 
 ## Generation and worker protocol
 
