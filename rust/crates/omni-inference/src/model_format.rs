@@ -497,17 +497,20 @@ fn load_sharded_safetensors_model(
                 "Safetensors index contains an empty tensor name".into(),
             ));
         }
-        let shard = shard_value.as_str().filter(|value| !value.trim().is_empty()).ok_or_else(|| {
-            InferenceError::InvalidModel(format!(
-                "Safetensors index shard for tensor {tensor_name} is invalid"
-            ))
-        })?;
+        let shard = shard_value
+            .as_str()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| {
+                InferenceError::InvalidModel(format!(
+                    "Safetensors index shard for tensor {tensor_name} is invalid"
+                ))
+            })?;
         let relative = Path::new(shard);
         if relative.is_absolute()
             || relative.components().count() != 1
-            || relative.components().any(|component| {
-                !matches!(component, std::path::Component::Normal(_))
-            })
+            || relative
+                .components()
+                .any(|component| !matches!(component, std::path::Component::Normal(_)))
         {
             return Err(InferenceError::InvalidModel(format!(
                 "Safetensors shard path {shard:?} is not a safe relative path"
@@ -543,9 +546,9 @@ fn load_sharded_safetensors_model(
         let shard_size = std::fs::metadata(&shard_path)?.len();
         aggregate_file_bytes = aggregate_file_bytes
             .checked_add(shard_size)
-            .ok_or_else(|| InferenceError::InvalidModel(
-                "aggregate checkpoint byte size overflow".into()
-            ))?;
+            .ok_or_else(|| {
+                InferenceError::InvalidModel("aggregate checkpoint byte size overflow".into())
+            })?;
         if aggregate_file_bytes > limits.max_file_bytes {
             return Err(InferenceError::ModelTooLarge {
                 limit: limits.max_file_bytes,
@@ -608,25 +611,27 @@ fn load_sharded_safetensors_model(
 
         aggregate_tensor_count = aggregate_tensor_count
             .checked_add(shard_model.tensors.len())
-            .ok_or_else(|| InferenceError::InvalidModel(
-                "aggregate checkpoint tensor count overflow".into()
-            ))?;
+            .ok_or_else(|| {
+                InferenceError::InvalidModel("aggregate checkpoint tensor count overflow".into())
+            })?;
         if aggregate_tensor_count > limits.max_tensor_count {
             return Err(InferenceError::InvalidModel(format!(
                 "aggregate checkpoint tensor count exceeds configured limit {}",
                 limits.max_tensor_count
             )));
         }
-        let shard_elements = shard_model.tensors.values().try_fold(0usize, |sum, tensor| {
-            sum.checked_add(tensor.len())
-        }).ok_or_else(|| InferenceError::InvalidModel(
-            "aggregate checkpoint tensor elements overflow".into()
-        ))?;
+        let shard_elements = shard_model
+            .tensors
+            .values()
+            .try_fold(0usize, |sum, tensor| sum.checked_add(tensor.len()))
+            .ok_or_else(|| {
+                InferenceError::InvalidModel("aggregate checkpoint tensor elements overflow".into())
+            })?;
         aggregate_elements = aggregate_elements
             .checked_add(shard_elements)
-            .ok_or_else(|| InferenceError::InvalidModel(
-                "aggregate checkpoint tensor elements overflow".into()
-            ))?;
+            .ok_or_else(|| {
+                InferenceError::InvalidModel("aggregate checkpoint tensor elements overflow".into())
+            })?;
         if aggregate_elements > limits.max_tensor_elements {
             return Err(InferenceError::InvalidModel(format!(
                 "aggregate checkpoint tensor elements {aggregate_elements} exceed limit {}",
@@ -812,7 +817,11 @@ fn validate_config(config: &ModelConfig) -> Result<(), InferenceError> {
             "model dimensions exceed hard safety limits".into(),
         ));
     }
-    let kv_heads = if config.num_key_value_heads == 0 { config.num_heads } else { config.num_key_value_heads };
+    let kv_heads = if config.num_key_value_heads == 0 {
+        config.num_heads
+    } else {
+        config.num_key_value_heads
+    };
     if config.hidden_size % config.num_heads != 0
         || (config.hidden_size / config.num_heads) % 2 != 0
         || kv_heads == 0
@@ -876,7 +885,6 @@ mod hugging_face_mapping_tests {
         );
     }
 }
-
 
 #[cfg(test)]
 mod grouped_query_config_tests {
@@ -994,7 +1002,8 @@ mod sharded_safetensors_tests {
         }
         let mut file = std::fs::File::create(path).expect("create shard");
         use std::io::Write;
-        file.write_all(&(bytes.len() as u64).to_le_bytes()).expect("write header length");
+        file.write_all(&(bytes.len() as u64).to_le_bytes())
+            .expect("write header length");
         file.write_all(&bytes).expect("write header");
         file.write_all(&value.to_le_bytes()).expect("write tensor");
     }
@@ -1002,8 +1011,16 @@ mod sharded_safetensors_tests {
     #[test]
     fn merges_tensors_from_multiple_indexed_shards() {
         let directory = TestDirectory::new();
-        write_shard(&directory.path().join("model-00001-of-00002.safetensors"), "alpha", 1.25);
-        write_shard(&directory.path().join("model-00002-of-00002.safetensors"), "beta", -2.5);
+        write_shard(
+            &directory.path().join("model-00001-of-00002.safetensors"),
+            "alpha",
+            1.25,
+        );
+        write_shard(
+            &directory.path().join("model-00002-of-00002.safetensors"),
+            "beta",
+            -2.5,
+        );
         let index = serde_json::json!({
             "metadata": { "total_size": 8 },
             "weight_map": {
@@ -1034,8 +1051,11 @@ mod sharded_safetensors_tests {
             "weight_map": { "tensor": "../outside.safetensors" }
         });
         let index_path = directory.path().join("model.safetensors.index.json");
-        std::fs::write(&index_path, serde_json::to_vec(&index).expect("serialize index"))
-            .expect("write index");
+        std::fs::write(
+            &index_path,
+            serde_json::to_vec(&index).expect("serialize index"),
+        )
+        .expect("write index");
 
         let error = load_safetensors_model(&index_path, ModelLoadLimits::default())
             .expect_err("traversal must be rejected");
