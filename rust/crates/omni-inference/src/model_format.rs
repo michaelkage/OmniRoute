@@ -901,3 +901,130 @@ mod grouped_query_config_tests {
         assert!(validate_config(&parsed).is_ok());
     }
 }
+
+
+#[cfg(test)]
+mod sharded_safetensors_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+    struct TestDirectory(PathBuf);
+
+    impl TestDirectory {
+        fn new() -> Self {
+            let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "omniroute-sharded-safetensors-{}-{id}",
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&path).expect("create test directory");
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn write_shard(path: &Path, tensor_name: &str, value: f32) {
+        let config = serde_json::json!({
+            "architecture": "omni_transformer",
+            "tokenizer_id": "byte",
+            "vocab_size": 2,
+            "hidden_size": 2,
+            "intermediate_size": 2,
+            "num_heads": 1,
+            "num_layers": 1,
+            "max_sequence_length": 8
+        });
+        let header = serde_json::json!({
+            "__metadata__": {
+                "omni.config": config.to_string()
+            },
+            tensor_name: {
+                "dtype": "F32",
+                "shape": [1],
+                "data_offsets": [0, 4]
+            }
+        });
+        let bytes = serde_json::to_vec(&header).expect("serialize header");
+        let mut file = std::fs::File::create(path).expect("create shard");
+        use std::io::Write;
+        file.write_all(&(bytes.len() as u64).to_le_bytes()).expect("write header length");
+        file.write_all(&bytes).expect("write header");
+        file.write_all(&value.to_le_bytes()).expect("write tensor");
+    }
+
+    #[test]
+    fn merges_tensors_from_multiple_indexed_shards() {
+        let directory = TestDirectory::new();
+        write_shard(&directory.path().join("model-00001-of-00002.safetensors"), "alpha", 1.25);
+        write_shard(&directory.path().join("model-00002-of-00002.safetensors"), "beta", -2.5);
+        let index = serde_json::json!({
+            "metadata": { "total_size": 8 },
+            "weight_map": {
+                "alpha": "model-00001-of-00002.safetensors",
+                "beta": "model-00002-of-00002.safetensors"
+            }
+        });
+        std::fs::write(
+            directory.path().join("model.safetensors.index.json"),
+            serde_json::to_vec(&index).expect("serialize index"),
+        )
+        .expect("write index");
+
+        let loaded = load_safetensors_model(
+            &directory.path().join("model.safetensors.index.json"),
+            ModelLoadLimits::default(),
+        )
+        .expect("load sharded checkpoint");
+        assert_eq!(loaded.tensors.get("alpha").expect("alpha tensor"), &[1.25]);
+        assert_eq!(loaded.tensors.get("beta").expect("beta tensor"), &[-2.5]);
+        assert_eq!(loaded.tensors.len(), 2);
+    }
+
+    #[test]
+    fn rejects_shard_path_traversal_before_opening_a_shard() {
+        let directory = TestDirectory::new();
+        let index = serde_json::json!({
+            "weight_map": { "tensor": "../outside.safetensors" }
+        });
+        let index_path = directory.path().join("model.safetensors.index.json");
+        std::fs::write(&index_path, serde_json::to_vec(&index).expect("serialize index"))
+            .expect("write index");
+
+        let error = load_safetensors_model(&index_path, ModelLoadLimits::default())
+            .expect_err("traversal must be rejected");
+        assert!(error.to_string().contains("safe relative path"));
+    }
+
+    #[test]
+    fn rejects_index_that_exceeds_tensor_count_budget() {
+        let directory = TestDirectory::new();
+        let index = serde_json::json!({
+            "weight_map": {
+                "first": "one.safetensors",
+                "second": "two.safetensors"
+            }
+        });
+        let index_path = directory.path().join("model.safetensors.index.json");
+        std::fs::write(&index_path, serde_json::to_vec(&index).expect("serialize index"))
+            .expect("write index");
+        let limits = ModelLoadLimits {
+            max_tensor_count: 1,
+            ..ModelLoadLimits::default()
+        };
+
+        let error = load_safetensors_model(&index_path, limits)
+            .expect_err("index tensor count must be bounded");
+        assert!(error.to_string().contains("tensor count"));
+    }
+}
