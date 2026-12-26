@@ -35,10 +35,13 @@ GPU features must be built on a host with the matching SDK/toolchain and a compa
 
 ## Safetensors and bounded tensor loading
 
-The loader reads standard Hugging Face Safetensors files. The header's standard
-`__metadata__` map must contain a JSON string under `omni.config`; see
-[SAFETENSORS.md](SAFETENSORS.md) for tensor names and dimensions. F32, F16 and
-BF16 payloads are converted to f32. Unsupported dtypes fail closed.
+The loader reads standard Hugging Face Safetensors files. OmniRoute-native
+checkpoints carry config JSON in the header's `__metadata__.omni.config`
+field; standard Hugging Face Llama checkpoints use a sibling `config.json`.
+Sharded Hugging Face checkpoints are resolved through
+`model.safetensors.index.json`. See [SAFETENSORS.md](SAFETENSORS.md) for
+tensor names and dimensions. F32, F16 and BF16 payloads are converted to f32;
+unsupported dtypes fail closed.
 
 The parser validates header size, tensor count, aggregate element count, shape
 products, dtype byte widths, data offsets, overlap and file bounds. It reads
@@ -54,19 +57,21 @@ arbitrary third-party models.
 
 Model metadata declares `tokenizer_id`. `TokenizerRegistry` resolves that
 identifier explicitly; the built-in byte tokenizer is intended for fixtures
-and smoke tests. Production integrations must register the model's actual BPE
-or SentencePiece tokenizer.
+and smoke tests. The optional `hf-tokenizers` feature loads a sibling
+Hugging Face `tokenizer.json` for supported Llama checkpoints. Other BPE or
+SentencePiece formats must be registered by an integration.
 
 `ArchitectureRegistry` dispatches `llama` and `omni_transformer` to the
 current decoder. Additional architecture factories can be registered. The
-implemented decoder includes token embeddings, RMSNorm, multi-head causal
+implemented decoder includes token embeddings, RMSNorm, multi-head and grouped-query causal
 attention, RoPE, SwiGLU feed-forward layers, residual paths, output projection,
 and a byte-budgeted per-layer KV cache.
 
 This is a deliberately bounded first architecture implementation, not broad
-Llama checkpoint parity. Grouped-query attention, quantized Safetensors
-weights, sharded checkpoint indexes, tied-weight aliases, tokenizer model-file
-parsers and architecture-specific variants remain unsupported.
+Llama checkpoint parity. Standard Hugging Face unsharded and indexed sharded
+Safetensors checkpoints are supported within the bounds documented in
+`SAFETENSORS.md`. Quantized weights, RoPE scaling variants and
+architecture-specific variants remain unsupported.
 
 ## Generation and worker protocol
 
@@ -79,7 +84,7 @@ The worker accepts one JSON object per line, with protocol version 1:
 
 - `ping` and `capabilities`
 - `generate`: requires `model_path` (Safetensors), `prompt`, optional
-  `max_tokens` (1–4096) and `backend` (`cpu`, `cuda`, `metal`).
+  `max_tokens` (1–4096) and `backend` (`auto`, `cpu`, `cuda`, `metal`).
 - `cancel`: requires `target_id`, the active generation request ID.
 
 Generation emits `token` frames followed by `done`, or a terminal

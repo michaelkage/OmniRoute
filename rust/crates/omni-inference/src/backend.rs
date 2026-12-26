@@ -287,25 +287,43 @@ pub fn resolve_execution_backend(
     }
 }
 
-
 #[cfg(test)]
 mod backend_resolution_tests {
     use super::*;
 
     #[test]
-    fn explicit_cpu_request_never_selects_an_accelerator() {
-        let backend = resolve_execution_backend(DeviceRequest::Cpu)
-            .expect("CPU backend is always available");
+    fn explicit_cpu_request_never_selects_an_accelerator() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let backend = resolve_execution_backend(DeviceRequest::Cpu)?;
         assert_eq!(backend.capabilities().kind, BackendKind::Cpu);
+        Ok(())
     }
 
     #[test]
-    fn auto_request_always_resolves_to_a_supported_backend() {
-        let backend = resolve_execution_backend(DeviceRequest::Auto)
-            .expect("auto must fall back to the CPU reference backend");
+    fn auto_request_always_resolves_to_a_supported_backend(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let backend = resolve_execution_backend(DeviceRequest::Auto)?;
         assert!(matches!(
             backend.capabilities().kind,
             BackendKind::Cpu | BackendKind::Cuda | BackendKind::Metal
         ));
+        Ok(())
+    }
+}
+
+#[cfg(all(test, feature = "cuda"))]
+mod cuda_auto_selection_tests {
+    use super::*;
+
+    #[test]
+    fn auto_prefers_cuda_when_explicit_cuda_initialization_succeeds(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let explicit = resolve_execution_backend(DeviceRequest::Cuda);
+        let automatic = resolve_execution_backend(DeviceRequest::Auto)?;
+        match explicit {
+            Ok(_) => assert_eq!(automatic.capabilities().kind, BackendKind::Cuda),
+            Err(_) => assert_eq!(automatic.capabilities().kind, BackendKind::Cpu),
+        }
+        Ok(())
     }
 }

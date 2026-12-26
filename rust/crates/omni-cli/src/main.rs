@@ -1,3 +1,5 @@
+#[cfg(feature = "hf-tokenizers")]
+use omni_inference::HuggingFaceTokenizer;
 use omni_inference::{
     load_safetensors_model, resolve_execution_backend, ArchitectureRegistry,
     AutoregressiveGreedyGenerator, BackendKind, ByteTokenizer, CancellationToken, CpuBackend,
@@ -170,6 +172,31 @@ fn spawn_generation(
 
             let mut tokenizer_registry = TokenizerRegistry::new();
             tokenizer_registry.register("byte", ByteTokenizer)?;
+            if config.tokenizer_id == "hf-tokenizer-json" {
+                #[cfg(feature = "hf-tokenizers")]
+                {
+                    let model_directory = model_path.parent().ok_or_else(|| {
+                        InferenceError::InvalidModel(
+                            "model checkpoint has no parent directory".into(),
+                        )
+                    })?;
+                    let tokenizer_path =
+                        std::fs::canonicalize(model_directory.join("tokenizer.json"))?;
+                    if !tokenizer_path.starts_with(model_directory) {
+                        return Err(InferenceError::InvalidModel(
+                            "tokenizer.json resolves outside the model directory".into(),
+                        ));
+                    }
+                    let tokenizer = HuggingFaceTokenizer::from_file(&tokenizer_path)?;
+                    tokenizer_registry.register_shared("hf-tokenizer-json", Arc::new(tokenizer))?;
+                }
+                #[cfg(not(feature = "hf-tokenizers"))]
+                {
+                    return Err(InferenceError::BackendUnavailable(
+                        "this worker was built without the hf-tokenizers feature".into(),
+                    ));
+                }
+            }
             let tokenizer = tokenizer_registry.resolve(&config.tokenizer_id)?;
             let prompt_tokens = tokenizer.encode(&prompt)?;
             if prompt_tokens.is_empty() {
@@ -309,7 +336,8 @@ fn worker() -> io::Result<()> {
                             json!({
                                 "v": 1, "id": id, "type": "result", "ok": true,
                                 "result": {
-                                    "backend": format!("{:?}", BackendKind::Cpu).to_lowercase(),
+                                    "backend": "auto",
+                                    "fallback_backend": "cpu",
                                     "supports_i4": capabilities.supports_i4,
                                     "supports_streaming": capabilities.supports_streaming,
                                     "operations": ["ping", "capabilities", "generate", "cancel"]
@@ -373,7 +401,7 @@ fn worker() -> io::Result<()> {
                         let backend_name = request
                             .get("backend")
                             .and_then(Value::as_str)
-                            .unwrap_or("cpu")
+                            .unwrap_or("auto")
                             .to_string();
                         let (Some(model_path), Some(prompt)) = (model_path, prompt) else {
                             write_frame(

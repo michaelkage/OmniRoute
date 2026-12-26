@@ -34,6 +34,8 @@ pub use stream::{
     CancellationToken, EventSink, GenerationConfig, GenerationEvent, GreedyReferenceGenerator,
     SyncChannelEventSink, TokenGenerator,
 };
+#[cfg(feature = "hf-tokenizers")]
+pub use tokenizer::HuggingFaceTokenizer;
 pub use tokenizer::{ByteTokenizer, TokenizerRegistry};
 pub use transformer::TransformerDecoder;
 

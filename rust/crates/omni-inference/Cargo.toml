@@ -12,6 +12,12 @@ cuda = ["dep:candle-core", "candle-core/cuda"]
 metal = ["dep:candle-core", "candle-core/metal"]
 vulkan = []
 tracing = []
+hf-tokenizers = ["dep:tokenizers"]
+
+[[example]]
+name = "backend_benchmark"
+path = "examples/backend_benchmark.rs"
+required-features = ["cuda"]
 
 [dependencies]
 omni-quant = { path = "../omni-quant" }
@@ -19,6 +25,7 @@ omni-memory = { path = "../omni-memory" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 candle-core = { version = "0.8.4", optional = true, default-features = false }
+tokenizers = { version = "0.21", optional = true, default-features = false, features = ["onig"] }
 
 [lints]
 workspace = true

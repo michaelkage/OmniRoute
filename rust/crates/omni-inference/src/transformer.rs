@@ -60,6 +60,14 @@ impl TransformerDecoder {
         let mut tensor_shapes = model.tensor_shapes;
         let h = config.hidden_size;
         let i = config.intermediate_size;
+        let kv_heads = if config.num_key_value_heads == 0 {
+            config.num_heads
+        } else {
+            config.num_key_value_heads
+        };
+        let kv_hidden = kv_heads.checked_mul(h / config.num_heads).ok_or_else(|| {
+            InferenceError::InvalidModel("key/value projection dimensions overflow".into())
+        })?;
         let v = config.vocab_size;
         let _vocab_hidden = v.checked_mul(h).ok_or_else(|| {
             InferenceError::InvalidModel("vocabulary embedding dimensions overflow".into())
@@ -111,13 +119,13 @@ impl TransformerDecoder {
                     &mut model.tensors,
                     &mut tensor_shapes,
                     &format!("{prefix}attention.wk.weight"),
-                    &[h, h],
+                    &[kv_hidden, h],
                 )?,
                 wv: take_tensor(
                     &mut model.tensors,
                     &mut tensor_shapes,
                     &format!("{prefix}attention.wv.weight"),
-                    &[h, h],
+                    &[kv_hidden, h],
                 )?,
                 wo: take_tensor(
                     &mut model.tensors,
@@ -240,7 +248,14 @@ impl TransformerDecoder {
         let result = (|| -> Result<Vec<f32>, InferenceError> {
             let h = self.config.hidden_size;
             let heads = self.config.num_heads;
+            let kv_heads = if self.config.num_key_value_heads == 0 {
+                heads
+            } else {
+                self.config.num_key_value_heads
+            };
             let head_dim = h / heads;
+            let kv_hidden = kv_heads * head_dim;
+            let query_groups = heads / kv_heads;
 
             for (position, token_id) in context.iter().copied().enumerate().skip(start_position) {
                 let token = token_id as usize;
@@ -249,10 +264,11 @@ impl TransformerDecoder {
 
                 for (layer_index, layer) in self.layers.iter().enumerate() {
                     let layer_sequence = cache_sequence(generation_id, layer_index);
-                    let normalized = rms_norm(&hidden, &layer.attention_norm)?;
+                    let normalized =
+                        rms_norm(&hidden, &layer.attention_norm, self.config.rms_norm_eps)?;
                     let mut query = self.project(&layer.wq, h, h, &normalized)?;
-                    let mut key = self.project(&layer.wk, h, h, &normalized)?;
-                    let value = self.project(&layer.wv, h, h, &normalized)?;
+                    let mut key = self.project(&layer.wk, kv_hidden, h, &normalized)?;
+                    let value = self.project(&layer.wv, kv_hidden, h, &normalized)?;
                     apply_rope(
                         &mut query,
                         position,
@@ -260,7 +276,13 @@ impl TransformerDecoder {
                         head_dim,
                         self.config.rope_theta,
                     );
-                    apply_rope(&mut key, position, heads, head_dim, self.config.rope_theta);
+                    apply_rope(
+                        &mut key,
+                        position,
+                        kv_heads,
+                        head_dim,
+                        self.config.rope_theta,
+                    );
                     let position_id = u32::try_from(position)
                         .map_err(|_| InferenceError::InvalidModel("position exceeds u32".into()))?;
                     self.kv
@@ -287,13 +309,14 @@ impl TransformerDecoder {
                             let entry = cache.get(layer_sequence, past_id).ok_or_else(|| {
                                 InferenceError::InvalidModel("KV cache entry disappeared".into())
                             })?;
-                            if entry.key.len() != h || entry.value.len() != h {
+                            if entry.key.len() != kv_hidden || entry.value.len() != kv_hidden {
                                 return Err(InferenceError::InvalidModel(
                                     "KV cache entry has invalid dimensions".into(),
                                 ));
                             }
-                            let key_slice = &entry.key[head_start..head_start + head_dim];
-                            let value_slice = &entry.value[head_start..head_start + head_dim];
+                            let kv_head_start = (head / query_groups) * head_dim;
+                            let key_slice = &entry.key[kv_head_start..kv_head_start + head_dim];
+                            let value_slice = &entry.value[kv_head_start..kv_head_start + head_dim];
                             scores.push(dot(q, key_slice) / (head_dim as f32).sqrt());
                             values.push(value_slice.to_vec());
                         }
@@ -311,7 +334,7 @@ impl TransformerDecoder {
 
                     let attention_output = self.project(&layer.wo, h, h, &attended)?;
                     add_in_place(&mut hidden, &attention_output)?;
-                    let normalized = rms_norm(&hidden, &layer.ffn_norm)?;
+                    let normalized = rms_norm(&hidden, &layer.ffn_norm, self.config.rms_norm_eps)?;
                     let gate =
                         self.project(&layer.w1, self.config.intermediate_size, h, &normalized)?;
                     let up =
@@ -325,7 +348,7 @@ impl TransformerDecoder {
                     add_in_place(&mut hidden, &down)?;
                 }
 
-                let normalized = rms_norm(&hidden, &self.final_norm)?;
+                let normalized = rms_norm(&hidden, &self.final_norm, self.config.rms_norm_eps)?;
                 logits = self.project(&self.output, self.config.vocab_size, h, &normalized)?;
             }
             Ok(logits)
@@ -439,14 +462,14 @@ fn dot(lhs: &[f32], rhs: &[f32]) -> f32 {
     lhs.iter().zip(rhs.iter()).map(|(a, b)| a * b).sum()
 }
 
-fn rms_norm(input: &[f32], weights: &[f32]) -> Result<Vec<f32>, InferenceError> {
+fn rms_norm(input: &[f32], weights: &[f32], epsilon: f32) -> Result<Vec<f32>, InferenceError> {
     if input.len() != weights.len() || input.is_empty() {
         return Err(InferenceError::InvalidModel(
             "RMSNorm shape mismatch".into(),
         ));
     }
     let mean_square = input.iter().map(|value| value * value).sum::<f32>() / input.len() as f32;
-    let inverse = (mean_square + 1.0e-5).sqrt().recip();
+    let inverse = (mean_square + epsilon).sqrt().recip();
     let output: Vec<f32> = input
         .iter()
         .zip(weights.iter())
@@ -515,4 +538,128 @@ fn softmax_in_place(values: &mut [f32]) -> Result<(), InferenceError> {
         *value /= sum;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod grouped_query_attention_tests {
+    use super::*;
+    use crate::ModelConfig;
+
+    fn tensor(
+        tensors: &mut BTreeMap<String, Vec<f32>>,
+        shapes: &mut BTreeMap<String, Vec<usize>>,
+        name: &str,
+        shape: Vec<usize>,
+        seed: usize,
+    ) {
+        let count = shape.iter().product();
+        let values = (0..count)
+            .map(|index| (((index + seed) as f32) * 0.173).sin() * 0.2)
+            .collect();
+        tensors.insert(name.to_string(), values);
+        shapes.insert(name.to_string(), shape);
+    }
+
+    fn tiny_gqa_model() -> LoadedModel {
+        let mut tensors = BTreeMap::new();
+        let mut tensor_shapes = BTreeMap::new();
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "tok_embeddings.weight", vec![8, 4], 1,
+        );
+        tensor(&mut tensors, &mut tensor_shapes, "norm.weight", vec![4], 2);
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "output.weight", vec![8, 4], 3,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.attention_norm.weight", vec![4], 4,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.attention.wq.weight", vec![4, 4], 5,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.attention.wk.weight", vec![2, 4], 6,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.attention.wv.weight", vec![2, 4], 7,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.attention.wo.weight", vec![4, 4], 8,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.ffn_norm.weight", vec![4], 9,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.feed_forward.w1.weight", vec![8, 4], 10,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.feed_forward.w2.weight", vec![4, 8], 11,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.feed_forward.w3.weight", vec![8, 4], 12,
+        );
+        LoadedModel {
+            config: ModelConfig {
+                architecture: "llama".into(),
+                tokenizer_id: "byte".into(),
+                vocab_size: 8,
+                hidden_size: 4,
+                intermediate_size: 8,
+                num_heads: 2,
+                num_key_value_heads: 1,
+                num_layers: 1,
+                max_sequence_length: 16,
+                rope_theta: 10_000.0,
+                rms_norm_eps: 1.0e-5,
+                eos_token_id: None,
+                tie_word_embeddings: false,
+            },
+            tensors,
+            tensor_shapes,
+        }
+    }
+
+    #[test]
+    fn grouped_query_attention_uses_shared_kv_head_and_incremental_cache() {
+        let decoder = TransformerDecoder::from_model(tiny_gqa_model(), 4096)
+            .expect("valid GQA model should load");
+        let incremental_first = decoder
+            .next_token_logits_for(71, &[1])
+            .expect("first GQA token should run");
+        assert_eq!(incremental_first.len(), 8);
+        let incremental_second = decoder
+            .next_token_logits_for(71, &[1, 2])
+            .expect("second GQA token should reuse cached KV state");
+
+        let fresh = TransformerDecoder::from_model(tiny_gqa_model(), 4096)
+            .expect("fresh GQA model should load");
+        let fresh_second = fresh
+            .next_token_logits_for(72, &[1, 2])
+            .expect("fresh two-token GQA context should run");
+        assert_eq!(incremental_second.len(), fresh_second.len());
+        for (cached, recomputed) in incremental_second.iter().zip(fresh_second.iter()) {
+            assert!((cached - recomputed).abs() < 1.0e-6);
+        }
+    }
 }

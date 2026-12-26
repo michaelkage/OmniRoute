@@ -88,3 +88,45 @@ impl Tokenizer for ByteTokenizer {
         })
     }
 }
+
+/// Hugging Face tokenizer.json adapter. Enable the hf-tokenizers Cargo feature
+/// to use the upstream tokenizers implementation for BPE and Unigram models.
+#[cfg(feature = "hf-tokenizers")]
+pub struct HuggingFaceTokenizer {
+    inner: tokenizers::Tokenizer,
+}
+
+#[cfg(feature = "hf-tokenizers")]
+impl HuggingFaceTokenizer {
+    pub fn from_file(path: &std::path::Path) -> Result<Self, InferenceError> {
+        const MAX_TOKENIZER_BYTES: u64 = 32 * 1024 * 1024;
+        let metadata = std::fs::metadata(path)?;
+        if !metadata.is_file() || metadata.len() > MAX_TOKENIZER_BYTES {
+            return Err(InferenceError::InvalidModel(
+                "tokenizer.json must be a regular file no larger than 32 MiB".into(),
+            ));
+        }
+        let inner = tokenizers::Tokenizer::from_file(path).map_err(|error| {
+            InferenceError::InvalidModel(format!("Hugging Face tokenizer.json is invalid: {error}"))
+        })?;
+        Ok(Self { inner })
+    }
+}
+
+#[cfg(feature = "hf-tokenizers")]
+impl Tokenizer for HuggingFaceTokenizer {
+    fn encode(&self, text: &str) -> Result<Vec<u32>, InferenceError> {
+        self.inner
+            .encode(text, true)
+            .map(|encoding| encoding.get_ids().to_vec())
+            .map_err(|error| {
+                InferenceError::InvalidModel(format!("Hugging Face tokenization failed: {error}"))
+            })
+    }
+
+    fn decode(&self, tokens: &[u32]) -> Result<String, InferenceError> {
+        self.inner.decode(tokens, false).map_err(|error| {
+            InferenceError::InvalidModel(format!("Hugging Face detokenization failed: {error}"))
+        })
+    }
+}

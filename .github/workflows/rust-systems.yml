@@ -36,6 +36,10 @@ jobs:
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Test
         run: cargo test --manifest-path rust/Cargo.toml --workspace
+      - name: Check Hugging Face tokenizer library
+        run: cargo check --manifest-path rust/Cargo.toml -p omni-inference --features hf-tokenizers
+      - name: Check Hugging Face worker integration
+        run: cargo check --manifest-path rust/Cargo.toml -p omni-local --features hf-tokenizers
       - name: Clippy
         run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
       - name: Minimal binary build
@@ -67,3 +71,31 @@ jobs:
         run: cargo check --manifest-path rust/Cargo.toml -p omni-inference --features metal
       - name: Run inference tests with Metal feature enabled
         run: cargo test --manifest-path rust/Cargo.toml -p omni-inference --features metal
+      - name: Compile worker with Metal backend enabled
+        run: cargo check --manifest-path rust/Cargo.toml -p omni-local --features metal
+
+  cuda-hardware:
+    # Dispatch only on an explicitly provisioned NVIDIA runner. A generic
+    # hosted runner must never report a skipped test as CUDA validation.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, linux, x64, cuda]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+      - name: Require visible NVIDIA hardware
+        run: nvidia-smi
+      - name: Compile CUDA inference backend
+        run: cargo check --manifest-path rust/Cargo.toml -p omni-inference --features cuda
+      - name: Compile worker with CUDA backend enabled
+        run: cargo check --manifest-path rust/Cargo.toml -p omni-local --features cuda
+      - name: Run mandatory CUDA numerical parity test
+        run: cargo test --manifest-path rust/Cargo.toml -p omni-inference --features cuda --test transformer_end_to_end cuda_transformer_logits_match_cpu_when_device_is_available -- --exact
+      - name: Verify automatic CUDA selection and CPU fallback logic
+        run: cargo test --manifest-path rust/Cargo.toml -p omni-inference --features cuda cuda_auto_selection_tests
+      - name: Benchmark CPU against cached CUDA projection
+        run: cargo run --manifest-path rust/Cargo.toml -p omni-inference --release --features cuda --example backend_benchmark
