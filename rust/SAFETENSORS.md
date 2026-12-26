@@ -25,6 +25,7 @@ contain a string field named `omni.config`. Its value is JSON with:
   "hidden_size": 2,
   "intermediate_size": 2,
   "num_heads": 1,
+  "num_key_value_heads": 1,
   "num_layers": 1,
   "max_sequence_length": 2048,
   "rope_theta": 10000.0,
@@ -43,7 +44,11 @@ IDs and expects row-major tensors:
   `wo.weight`, `layers.N.ffn_norm.weight`,
   `layers.N.feed_forward.w1.weight`, `w2.weight`, and `w3.weight`.
 
-The attention projections are [hidden_size, hidden_size], feed-forward
+The query and output attention projections are [hidden_size, hidden_size]. Key
+and value projections are [num_key_value_heads * head_dim, hidden_size], where
+`head_dim = hidden_size / num_heads`; omitted or zero `num_key_value_heads`
+retains dense multi-head attention for legacy `omni.config` files. Each query
+head attends to its corresponding shared key/value head group. Feed-forward
 `w1`/`w3` are [intermediate_size, hidden_size], and `w2` is
 [hidden_size, intermediate_size]. All tensors are checked against their
 expected element counts before decoder construction.
@@ -75,8 +80,8 @@ additional decoder factories to be registered by integrations.
 
 This is a functional F32/F16/BF16 Safetensors path for the implemented
 Llama-style decoder, not a claim of broad Hugging Face checkpoint parity.
-Grouped-query attention, quantized Safetensors dtypes, tokenizer model-file
-parsers, sharded index manifests and model-specific architectural variants
+Quantized Safetensors dtypes, tokenizer model-file parsers, sharded index
+manifests, RoPE scaling variants and model-specific architectural variants
 remain unsupported and must fail closed until added. Tied embeddings are
 supported only when config.json explicitly sets tie_word_embeddings=true.
 
@@ -98,7 +103,9 @@ remains intended only for synthetic fixtures.
 
 Current compatibility is intentionally bounded:
 - One unsharded model.safetensors file; sharded index files are not loaded yet.
-- Llama dense multi-head attention only; grouped-query attention is rejected.
+- Llama multi-head attention and grouped-query attention are supported when
+`num_key_value_heads` is positive, no greater than `num_attention_heads`, and
+divides it evenly.
 - F32, F16 and BF16 tensors only.
 - Llama architecture and standard Transformers parameter names listed above; unmapped
   checkpoint tensors are rejected instead of silently ignored.
