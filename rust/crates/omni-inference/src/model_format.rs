@@ -970,7 +970,10 @@ mod sharded_safetensors_tests {
                 "data_offsets": [0, 4]
             }),
         );
-        let bytes = serde_json::to_vec(&header).expect("serialize header");
+        let mut bytes = serde_json::to_vec(&header).expect("serialize header");
+        while bytes.len() % 8 != 0 {
+            bytes.push(b' ');
+        }
         let mut file = std::fs::File::create(path).expect("create shard");
         use std::io::Write;
         file.write_all(&(bytes.len() as u64).to_le_bytes()).expect("write header length");
