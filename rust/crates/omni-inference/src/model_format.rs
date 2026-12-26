@@ -645,6 +645,11 @@ fn load_sharded_safetensors_model(
     let model = merged.ok_or_else(|| {
         InferenceError::InvalidModel("Safetensors index references no shard files".into())
     })?;
+    if model.tensors.is_empty() {
+        return Err(InferenceError::InvalidModel(
+            "sharded Safetensors checkpoint contains no loadable tensors".into(),
+        ));
+    }
     if model.tensors.len() != aggregate_tensor_count {
         return Err(InferenceError::InvalidModel(
             "merged Safetensors tensor count is inconsistent".into(),
