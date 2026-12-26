@@ -621,3 +621,57 @@ mod hugging_face_mapping_tests {
         );
     }
 }
+
+
+#[cfg(test)]
+mod grouped_query_config_tests {
+    use super::*;
+
+    fn config(kv_heads: usize) -> ModelConfig {
+        ModelConfig {
+            architecture: "llama".into(),
+            tokenizer_id: "byte".into(),
+            vocab_size: 16,
+            hidden_size: 16,
+            intermediate_size: 32,
+            num_heads: 4,
+            num_key_value_heads: kv_heads,
+            num_layers: 2,
+            max_sequence_length: 32,
+            rope_theta: 10_000.0,
+            rms_norm_eps: 1.0e-5,
+            eos_token_id: None,
+            tie_word_embeddings: false,
+        }
+    }
+
+    #[test]
+    fn accepts_multi_query_and_grouped_query_head_layouts() {
+        assert!(validate_config(&config(1)).is_ok());
+        assert!(validate_config(&config(2)).is_ok());
+        assert!(validate_config(&config(4)).is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_key_value_head_counts() {
+        assert!(validate_config(&config(0)).is_err());
+        assert!(validate_config(&config(3)).is_err());
+        assert!(validate_config(&config(5)).is_err());
+    }
+
+    #[test]
+    fn legacy_model_config_defaults_to_multi_head_attention() {
+        let json = serde_json::json!({
+            "architecture": "llama",
+            "vocab_size": 16,
+            "hidden_size": 16,
+            "intermediate_size": 32,
+            "num_heads": 4,
+            "num_layers": 2,
+            "max_sequence_length": 32
+        });
+        let parsed: ModelConfig = serde_json::from_value(json).expect("legacy config parses");
+        assert_eq!(parsed.num_key_value_heads, 0);
+        assert!(validate_config(&parsed).is_ok());
+    }
+}
