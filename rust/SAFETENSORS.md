@@ -80,10 +80,10 @@ additional decoder factories to be registered by integrations.
 
 This is a functional F32/F16/BF16 Safetensors path for the implemented
 Llama-style decoder, not a claim of broad Hugging Face checkpoint parity.
-Quantized Safetensors dtypes, tokenizer model-file parsers, sharded index
-manifests, RoPE scaling variants and model-specific architectural variants
-remain unsupported and must fail closed until added. Tied embeddings are
-supported only when config.json explicitly sets tie_word_embeddings=true.
+Quantized Safetensors dtypes, RoPE scaling variants and model-specific
+architectural variants remain unsupported and must fail closed. Tied
+embeddings are supported for unsharded checkpoints only when config.json
+explicitly sets tie_word_embeddings=true.
 
 
 ## Standard Hugging Face Llama checkpoints
@@ -102,7 +102,12 @@ that file to the checkpoint directory and caps it at 32 MiB. The byte tokenizer
 remains intended only for synthetic fixtures.
 
 Current compatibility is intentionally bounded:
-- One unsharded model.safetensors file; sharded index files are not loaded yet.
+- Standard Hugging Face sharded checkpoints using
+  model.safetensors.index.json are supported. The index is capped at 1 MiB,
+  shard count at 64, and aggregate bytes/tensors/elements are bounded by
+  ModelLoadLimits. Shard paths are canonicalized and confined to the
+  checkpoint directory; traversal and symlink escapes are rejected.
+- Tied-embedding aliases are currently rejected for sharded checkpoints.
 - Llama multi-head attention and grouped-query attention are supported when
 `num_key_value_heads` is positive, no greater than `num_attention_heads`, and
 divides it evenly.
