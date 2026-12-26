@@ -276,7 +276,13 @@ impl TransformerDecoder {
                         head_dim,
                         self.config.rope_theta,
                     );
-                    apply_rope(&mut key, position, kv_heads, head_dim, self.config.rope_theta);
+                    apply_rope(
+                        &mut key,
+                        position,
+                        kv_heads,
+                        head_dim,
+                        self.config.rope_theta,
+                    );
                     let position_id = u32::try_from(position)
                         .map_err(|_| InferenceError::InvalidModel("position exceeds u32".into()))?;
                     self.kv
@@ -534,7 +540,6 @@ fn softmax_in_place(values: &mut [f32]) -> Result<(), InferenceError> {
     Ok(())
 }
 
-
 #[cfg(test)]
 mod grouped_query_attention_tests {
     use super::*;
@@ -558,18 +563,62 @@ mod grouped_query_attention_tests {
     fn tiny_gqa_model() -> LoadedModel {
         let mut tensors = BTreeMap::new();
         let mut tensor_shapes = BTreeMap::new();
-        tensor(&mut tensors, &mut tensor_shapes, "tok_embeddings.weight", vec![8, 4], 1);
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "tok_embeddings.weight", vec![8, 4], 1,
+        );
         tensor(&mut tensors, &mut tensor_shapes, "norm.weight", vec![4], 2);
-        tensor(&mut tensors, &mut tensor_shapes, "output.weight", vec![8, 4], 3);
-        tensor(&mut tensors, &mut tensor_shapes, "layers.0.attention_norm.weight", vec![4], 4);
-        tensor(&mut tensors, &mut tensor_shapes, "layers.0.attention.wq.weight", vec![4, 4], 5);
-        tensor(&mut tensors, &mut tensor_shapes, "layers.0.attention.wk.weight", vec![2, 4], 6);
-        tensor(&mut tensors, &mut tensor_shapes, "layers.0.attention.wv.weight", vec![2, 4], 7);
-        tensor(&mut tensors, &mut tensor_shapes, "layers.0.attention.wo.weight", vec![4, 4], 8);
-        tensor(&mut tensors, &mut tensor_shapes, "layers.0.ffn_norm.weight", vec![4], 9);
-        tensor(&mut tensors, &mut tensor_shapes, "layers.0.feed_forward.w1.weight", vec![8, 4], 10);
-        tensor(&mut tensors, &mut tensor_shapes, "layers.0.feed_forward.w2.weight", vec![4, 8], 11);
-        tensor(&mut tensors, &mut tensor_shapes, "layers.0.feed_forward.w3.weight", vec![8, 4], 12);
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "output.weight", vec![8, 4], 3,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.attention_norm.weight", vec![4], 4,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.attention.wq.weight", vec![4, 4], 5,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.attention.wk.weight", vec![2, 4], 6,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.attention.wv.weight", vec![2, 4], 7,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.attention.wo.weight", vec![4, 4], 8,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.ffn_norm.weight", vec![4], 9,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.feed_forward.w1.weight", vec![8, 4], 10,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.feed_forward.w2.weight", vec![4, 8], 11,
+        );
+        tensor(
+            &mut tensors,
+            &mut tensor_shapes,
+            "layers.0.feed_forward.w3.weight", vec![8, 4], 12,
+        );
         LoadedModel {
             config: ModelConfig {
                 architecture: "llama".into(),
