@@ -35,10 +35,13 @@ GPU features must be built on a host with the matching SDK/toolchain and a compa
 
 ## Safetensors and bounded tensor loading
 
-The loader reads standard Hugging Face Safetensors files. The header's standard
-`__metadata__` map must contain a JSON string under `omni.config`; see
-[SAFETENSORS.md](SAFETENSORS.md) for tensor names and dimensions. F32, F16 and
-BF16 payloads are converted to f32. Unsupported dtypes fail closed.
+The loader reads standard Hugging Face Safetensors files. OmniRoute-native
+checkpoints carry config JSON in the header's `__metadata__.omni.config`
+field; standard Hugging Face Llama checkpoints use a sibling `config.json`.
+Sharded Hugging Face checkpoints are resolved through
+`model.safetensors.index.json`. See [SAFETENSORS.md](SAFETENSORS.md) for
+tensor names and dimensions. F32, F16 and BF16 payloads are converted to f32;
+unsupported dtypes fail closed.
 
 The parser validates header size, tensor count, aggregate element count, shape
 products, dtype byte widths, data offsets, overlap and file bounds. It reads
