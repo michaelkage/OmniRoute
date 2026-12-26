@@ -553,10 +553,28 @@ fn load_sharded_safetensors_model(
             });
         }
 
+        let remaining_elements = limits
+            .max_tensor_elements
+            .checked_sub(aggregate_elements)
+            .filter(|remaining| *remaining > 0)
+            .ok_or_else(|| {
+                InferenceError::InvalidModel(
+                    "aggregate checkpoint tensor element limit is exhausted".into(),
+                )
+            })?;
+        let remaining_tensors = limits
+            .max_tensor_count
+            .checked_sub(aggregate_tensor_count)
+            .filter(|remaining| *remaining > 0)
+            .ok_or_else(|| {
+                InferenceError::InvalidModel(
+                    "aggregate checkpoint tensor count limit is exhausted".into(),
+                )
+            })?;
         let remaining_limits = ModelLoadLimits {
             max_file_bytes: limits.max_file_bytes - (aggregate_file_bytes - shard_size),
-            max_tensor_elements: limits.max_tensor_elements - aggregate_elements,
-            max_tensor_count: limits.max_tensor_count - aggregate_tensor_count,
+            max_tensor_elements: remaining_elements,
+            max_tensor_count: remaining_tensors,
         };
         let shard_model = load_single_safetensors_model(&shard_path, remaining_limits)?;
         if shard_model.config.tie_word_embeddings {
@@ -1022,6 +1040,30 @@ mod sharded_safetensors_tests {
         let error = load_safetensors_model(&index_path, ModelLoadLimits::default())
             .expect_err("traversal must be rejected");
         assert!(error.to_string().contains("safe relative path"));
+    }
+
+    #[test]
+    fn rejects_aggregate_tensor_elements_across_shards() {
+        let directory = TestDirectory::new();
+        write_shard(&directory.path().join("first.safetensors"), "alpha", 1.0);
+        write_shard(&directory.path().join("second.safetensors"), "beta", 2.0);
+        let index = serde_json::json!({
+            "weight_map": {
+                "alpha": "first.safetensors",
+                "beta": "second.safetensors"
+            }
+        });
+        let index_path = directory.path().join("model.safetensors.index.json");
+        std::fs::write(&index_path, serde_json::to_vec(&index).expect("serialize index"))
+            .expect("write index");
+        let limits = ModelLoadLimits {
+            max_tensor_elements: 1,
+            ..ModelLoadLimits::default()
+        };
+
+        let error = load_safetensors_model(&index_path, limits)
+            .expect_err("aggregate element budget must be enforced");
+        assert!(error.to_string().contains("tensor element limit"));
     }
 
     #[test]
