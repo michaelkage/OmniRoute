@@ -1,5 +1,6 @@
 import { sha256File } from "./sha256.js";
 import { normalizeNeonFunctionUrl } from "./neon-url.js";
+import { validateMigrationFile } from "./limits.js";
 
 const $ = (id) => document.getElementById(id);
 const apiInput = $("api");
@@ -66,10 +67,8 @@ async function startUpload() {
   progress.classList.remove("hidden");
   bar.style.width = "0%";
   try {
-    const isJson = file.name.toLowerCase().endsWith(".json");
-    if (file.size < (isJson ? 2 : 4096)) throw new Error("The selected file is too small to be a valid database export.");
-    if (isJson && file.size > 8 * 1024 ** 2) throw new Error("JSON imports are limited to 8 MiB on the Render Free memory profile. Use a SQLite export for larger databases.");
-    if (file.size > 128 * 1024 ** 2) throw new Error("SQLite uploads are limited to 128 MiB on the Render Free profile.");
+    const validationError = validateMigrationFile(file);
+    if (validationError) throw new Error(validationError);
     const base = apiBase();
     setStatus("Calculating SHA-256 without buffering the full file…");
     const checksum = await sha256File(file);
