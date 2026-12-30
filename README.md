@@ -24,6 +24,8 @@ Read the [step-by-step Render deployment guide](docs/deployment/RENDER.md) befor
 Render generates the application secrets. Add your private Neon `DATABASE_URL` in the
 service Environment settings before its first successful boot.
 
+Remote database migration is a separate opt-in path and is not enabled by the default Render deployment. Its current limits are 64 MiB for SQLite and 8 MiB for OmniRoute JSON exports. Do not enable it on a production service until the disposable Neon CORS, real upload, restore, lease-recovery, and memory checks pass; see the [Render deployment and migration guide](docs/deployment/RENDER.md).
+
 <div align="center">
 
 ## 💰 ~1.62B Tokens / Month Across Third-Party Free Tiers
