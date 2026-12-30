@@ -84,7 +84,7 @@ atomically staging SQLite as storage.sqlite or JSON as db.json. The existing JSO
 startup migration performs the full JSON import and schema validation. An hourly Neon
 Function trigger removes abandoned uploads after 24 hours. Completed source objects remain available indefinitely and can only be removed through an authenticated operator purge after an independent backup has been verified.
 
-JSON uploads are capped at 8 MiB on the Free profile because the legacy JSON-to-SQLite importer parses the full document in memory; use SQLite for exports between 8 and 128 MiB. SQLite uploads are capped at 128 MiB on the Render Free profile to bound restore time and disk use; larger files are outside this first release.
+JSON uploads are capped at 8 MiB on the Free profile because the legacy JSON-to-SQLite importer parses the full document in memory; use SQLite for exports between 8 and 64 MiB. SQLite uploads are capped at 64 MiB on the Render Free profile to bound restore time and disk use; larger files are outside this first release.
 
 The first release is single-owner and single-installation. It uses one high-entropy
 OMNIROUTE_MIGRATION_SECRET configured only on the Neon Function and Render, and entered
