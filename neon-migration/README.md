@@ -40,7 +40,7 @@ The API exposes only one logical installation (`primary`). Do not reuse this key
 
 Purge a completed source object only after verifying another backup: `curl -fsS -X POST "$OMNIROUTE_MIGRATION_API_URL/v1/admin/migrations/<migration-id>/purge" -H "Authorization: Bearer $OMNIROUTE_MIGRATION_SECRET"`.
 
-SQLite uploads are capped at 128 MiB on the Render Free profile to bound restore time and disk use. JSON imports are capped at 8 MiB because the existing legacy JSON-to-SQLite importer parses the complete JSON document in memory, and Render Free has a 512 MiB container limit. Use SQLite for exports between 8 and 128 MiB; files larger than 128 MiB are not supported by the Render Free migration profile. SQLite and legacy OmniRoute JSON exports are separate formats. Render verifies the downloaded byte count and SHA-256 before installing either format. SQLite integrity and required tables are checked with sqlite3. JSON is staged as `db.json`, which the existing startup migration converts into SQLite.
+SQLite uploads are capped at 64 MiB on the Render Free profile to bound restore time and disk use. JSON imports are capped at 8 MiB because the existing legacy JSON-to-SQLite importer parses the complete JSON document in memory, and Render Free has a 512 MiB container limit. Use SQLite for exports between 8 and 64 MiB; files larger than 64 MiB are not supported by the Render Free migration profile. SQLite and legacy OmniRoute JSON exports are separate formats. Render verifies the downloaded byte count and SHA-256 before installing either format. SQLite integrity and required tables are checked with sqlite3. JSON is staged as `db.json`, which the existing startup migration converts into SQLite.
 
 ## Important rollout gates
 
